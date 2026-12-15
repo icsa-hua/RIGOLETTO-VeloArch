@@ -1,6 +1,6 @@
 /**
  * App shell: sidebar navigation (the current study's steps + the library), top bar (study switcher, data scope,
- * jobs, theme), the route table (pages load on demand with import()) and the global overlays (study and data
+ * jobs, start over, theme), the route table (pages load on demand with import()) and the global overlays (study and data
  * dialogs, toasts, confirmations, tooltips).
  *
  * Exports
@@ -44,6 +44,7 @@ import {
   icon,
 } from "./lib/components.js";
 import { NotInstalled, ScenarioDialogs, ScopeSelect } from "./lib/airchitec.js";
+import { UnlockHost, startOver, useSession, useSessionOnFocus } from "./lib/session.js";
 import {
   STEPS,
   StepFooter,
@@ -111,6 +112,9 @@ export const ROUTES = [
   step("/study/:id/hardware", "hardware.js", "hardware"),
   step("/study/:id/usecase", "usecase.js", "usecase", { dse: true }),
   step("/study/:id/explore", "explore.js", "explore", { dse: true }),
+  // "Your IP" of step 4: the card wizard inside the study (back to the step afterwards)
+  { path: "/study/:id/ip/new", module: page("dse/card_wizard.js"), title: "Your IP", step: "explore", dse: true },
+  { path: "/study/:id/ip/:card/edit", module: page("dse/card_wizard.js"), title: "Your IP", step: "explore", dse: true },
   { path: "/study/:id/results", redirect: (p) => `/study/${enc(p.id)}/results/recommendation` },
   step("/study/:id/results/*view", "results.js", "results", { dse: true }),
   step("/study/:id/report", "report.js", "report"),
@@ -428,6 +432,12 @@ function ThemeToggle() {
   />`;
 }
 
+function StartOver() {
+  const { workspace } = useSession();
+  if (workspace !== "private") return null;
+  return html`<${IconButton} icon="rotate-ccw" label="Start over" tipSide="bottom" onClick=${startOver} />`;
+}
+
 function TopBar({ route, onMenu, navOpen }) {
   // on a study step the switcher already names the study: the title shows the step number ("1/6") instead of a crumb
   const stepIndex = route && route.step ? STEPS.findIndex((s) => s.id === route.step) : -1;
@@ -453,6 +463,7 @@ function TopBar({ route, onMenu, navOpen }) {
       ${route && route.scope ? html`<${ScopeSelect} />` : null}
       <${StudySwitch} />
       <${JobsIndicator} />
+      <${StartOver} />
       <${ThemeToggle} />
     </div>
   </header>`;
@@ -487,6 +498,7 @@ function Shell() {
   const [navOpen, setNavOpen] = useState(false);
   const main = useRef(null);
   const lastPath = useRef(route.path);
+  useSessionOnFocus();
   const match = useMemo(() => matchRoute(ROUTES, route.parts), [route.path]);
   const redirect = match && match.route.redirect ? match.route.redirect(match.params) : null;
 
@@ -556,6 +568,7 @@ function Shell() {
     <${StudyDialogs} />
     <${ScenarioDialogs} />
     <${ConfirmHost} />
+    <${UnlockHost} />
     <${Toaster} />
     <${TooltipLayer} />
   </div>`;

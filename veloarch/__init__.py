@@ -6,7 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 __all__ = ["__version__", "git_commit"]
 

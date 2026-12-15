@@ -2,6 +2,39 @@
 
 All notable changes to VeloArch. Versions follow [semantic versioning](https://semver.org/).
 
+## 2.1.0 — 2026-12
+
+A public link, open to everyone, that stores nothing and keeps the partner IPs out.
+
+### Changed
+
+- **Private, temporary workspaces.** Every visitor works in a workspace of their own (a signed session cookie);
+  nothing is shared and nothing is kept. Every new visit starts with an empty workspace; a reload keeps the work.
+  A workspace is deleted after 30 idle minutes (`VELOARCH_SESSION_IDLE_MIN`), with **Start over** in the top bar,
+  and when the server stops or starts. `VELOARCH_SESSIONS=0` keeps the 2.0 behaviour (one shared workspace in the
+  data folder).
+- **No login, no password.** Everything is open, including your own IP cards. A server others can reach does not
+  offer uploads of own model files (loading a PyTorch file runs code on the server) or changes of server settings;
+  a private install can open them with an optional password (`VELOARCH_LOCK_PASSWORD`, **Unlock**).
+- **Open needs.** Some required system functions (e.g. a security module or hypervisor support) were offered only
+  by partner IPs. They are now listed under the recommendation as **Needs an IP for: …** instead of making every
+  design infeasible; a card of your own that offers one makes it an ordinary requirement again.
+- **Partner IPs are removed** (`VELOARCH_PARTNER_IPS=0`). The exploration engine runs on a public copy of its data,
+  built at start: without the partner IP cards, the project IP inventory and its source extracts, the NPU templates
+  built on partner IPs and the IP-level requirements, and without any sentence that names a project IP or its
+  partner. Use cases are unchanged. The assumptions register keeps only the entries that name no partner IP, and
+  the engine's own CLI results are no longer shown. The version with partner IPs is tagged
+  `v2.0.0-with-partner-ips`; `VELOARCH_PARTNER_IPS=1` brings them back.
+- Cloud Run: no storage bucket, session affinity, the global login removed (`deploy/gcp-deploy.sh`).
+
+### Added
+
+- **Your IP.** On a study's Exploration step, **Add your IP** opens the IP card wizard in the study's own data. The
+  exploration then includes your card next to the generic ones, and Results and the Report show **With your IP**:
+  the best designs that use it.
+- `GET /api/session`, `POST /api/session/unlock`, `POST /api/session/reset`; the `X-VeloArch-Workspace` response
+  header. Tests: `tests/test_sessions.py`.
+
 ## 2.0.0 — 2026-12
 
 VeloArch 2 is one tool that takes a PyTorch model from analysis to an architecture recommendation. It is a rewrite:

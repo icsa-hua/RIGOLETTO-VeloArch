@@ -41,6 +41,19 @@
 .xr-run-card .xr-run-actions:not(:first-child) { margin-top: 16px; }
 .xr-progress.xr-progress-bare { padding: 0; border: 0; background: none; }
 
+/* "Your IP": own cards on step 4, the best designs with them on the results */
+.xr-own { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; }
+.xr-own-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.xr-own-title { font-size: 14px; font-weight: 600; line-height: 22px; color: var(--text); }
+.xr-own-title .muted { font-weight: 400; }
+.xr-own-list { display: flex; flex-direction: column; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.xr-own-row { display: flex; align-items: center; gap: 8px 12px; min-height: 40px; border-bottom: 1px solid var(--border); }
+.xr-own-name { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xr-own-actions { display: flex; gap: 2px; flex: none; }
+.xr-needs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 10px 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius-card); font-size: 13px; color: var(--text-2); }
+.xr-needs > .icon { flex: none; color: var(--text-3); }
+.xr-needs-link { margin-left: auto; font-weight: 500; }
+
 /* closed disclosures (Details) of the exploration pages */
 .xr-disclosures { display: flex; flex-direction: column; gap: 8px; }
 .xr-disclosures > .details, .xr-disclosures > .details + .details, .xr-advanced { margin-top: 0; font-size: 13px; }

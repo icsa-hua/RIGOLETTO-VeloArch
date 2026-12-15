@@ -38,7 +38,9 @@ import {
   ReportToc,
   SummaryPart,
   UseCasePart,
+  YourIPPart,
 } from "../dse/report_study.js";
+import { withYourIPRows } from "../dse/own_ip.js";
 
 const enc = encodeURIComponent;
 const DEFAULT_ON = Object.fromEntries(REPORT_SECTIONS.map((s) => [s.id, !s.slow]));
@@ -82,6 +84,8 @@ function StudyReport({ study }) {
   const point = useApi(() => air.get(withScenario(`/api/results/${enc(uc)}/points/${enc(pid)}`, scope)), [uc, scope, pid, runKey], { enabled: engineOk && !!pid });
   const alts = useApi(() => air.get(withScenario(`/api/results/${enc(uc)}/points?table=all&limit=5&brief=1`, scope)), [uc, scope, runKey], { enabled: engineOk && explored });
   const defaults = useApi(() => air.get("/api/explore/defaults"), [], { enabled: !!airAvailable });
+  const own = useApi(() => withYourIPRows(uc, scope), [uc, scope, runKey], { enabled: engineOk && explored });
+  const hasOwn = !!(own.data && own.data.cards.length);
 
   const fastParts = ["profile", explored ? "dse" : null].filter((p) => p && parts[p]);
   const fast = useEngineReport({ ucs: uc ? [uc] : [], parts: fastParts, scenario: scope, enabled: engineOk && fastParts.length > 0 });
@@ -89,7 +93,7 @@ function StudyReport({ study }) {
   const quick = info && info.airchitec && info.airchitec.profile === "test";
 
   // ---- what the document contains (in order)
-  const available = (s) => (s.group === "model" ? hasModel : s.group === "engine" ? engineOk : true);
+  const available = (s) => (s.own ? engineOk && hasOwn : s.group === "model" ? hasModel : s.group === "engine" ? engineOk : true);
   const shown = REPORT_SECTIONS.filter((s) => parts[s.id] && available(s));
   const sectionFor = (list, part) => (list || []).find((s) => s.part === part) || (list && list.length === 1 && !list[0].part ? list[0] : null);
   const title = study.name;
@@ -136,7 +140,7 @@ function StudyReport({ study }) {
           ${groups.map(
             (g) => html`<div key=${g.id} class="report-nav-group">
               ${g.label ? html`<div class="report-nav-label">${g.label}${g.note ? html`<span class="muted"> · ${g.note}</span>` : null}</div>` : null}
-              ${REPORT_SECTIONS.filter((s) => s.group === g.id).map(
+              ${REPORT_SECTIONS.filter((s) => s.group === g.id && (!s.own || hasOwn)).map(
                 (s) => html`<div key=${s.id} class=${cx("report-nav-row", !available(s) && "is-off")}>
                   <${Checkbox} checked=${parts[s.id] && available(s)} disabled=${!available(s)} onChange=${toggle(s.id)} aria-label=${`Include ${s.label}`} />
                   <button type="button" class="report-nav-link" disabled=${!parts[s.id] || !available(s)} onClick=${() => jump(s.id)}>${s.label}</button>
@@ -186,6 +190,7 @@ function StudyReport({ study }) {
                   : null}
                 ${parts.recommendation ? html`<${RecommendationPart} study=${study} summary=${summary.data} point=${point.data} defaults=${defaults.data} />` : null}
                 ${parts.alternatives ? html`<${AlternativesPart} summary=${summary.data} alts=${alts.data} />` : null}
+                ${parts.yourip && hasOwn ? html`<${YourIPPart} own=${own.data} summary=${summary.data} />` : null}
                 ${fast.error && (parts.profile || parts.dse)
                   ? html`<div class="report-part report-hide-print"><${ErrorPanel} title="The engine's report could not be created" error=${fast.error} onRetry=${fast.reload} /></div>`
                   : null}

@@ -4,7 +4,8 @@
  * shows one progress bar (polled; re-attached after a reload) with Cancel; when done it names the recommendation and
  * opens the results. Secondary content sits in closed disclosures: the workloads explored together, Advanced (profile,
  * Monte Carlo samples, seed) and the study's previous runs. When a run finishes while the page is open, the app
- * moves on to Results with a toast.
+ * moves on to Results with a toast. Above the run, the optional "Your IP": the visitor's own IP cards in the study's
+ * data, explored with the generic ones (pages/dse/own_ip.js).
  */
 import { html, useEffect, useRef, useState } from "../../lib/preact.js";
 import { navigate } from "../../lib/router.js";
@@ -32,6 +33,7 @@ import {
   toast,
 } from "../../lib/components.js";
 import { STATUS_ICON, cached, humanize, invalidate, profileName, readable, useDefaults, useRunsList } from "../dse/results_common.js";
+import { YourIP } from "../dse/own_ip.js";
 import { ExploreProgress, RunAdvanced, findActiveExploreJob, latestResult, sampleProblem, seedProblem, useProfile } from "../dse/results_run.js";
 
 const enc = encodeURIComponent;
@@ -378,6 +380,7 @@ export default function StudyExplore() {
   return html`${header}
     <div class="xr-explore-page">
       ${callout}
+      <${YourIP} study=${study} disabled=${running} />
       <section class="card xr-run-card" aria-label="Exploration">${card}</section>
       <div class="xr-disclosures">
         <${WorkloadsDetails} study=${study} uc=${uc} />

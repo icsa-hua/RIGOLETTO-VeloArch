@@ -11,6 +11,7 @@
  *     sel         up to three selected design point ids (kept in ?sel=)
  *     hrefFor     builds the address of a view with a selection
  *     rerunHref   where "Run again" leads (the study's Exploration step, or the library run panel)
+ *     renderTop   optional: a block right under the recommended design (the study's "With your IP"), ({d, rec})
  *     renderModel optional: an extra closed disclosure under the recommendation (the study's "Your model on this
  *                 architecture"); it renders its own <Details>
  *     notice      optional {text, tip}: a short warning in the facts line (e.g. "Earlier run")
@@ -57,6 +58,8 @@ import {
   sentences,
   tierLabel,
   useDefaults,
+  usePartnerWords,
+  PARTNER_SENTENCE,
   usePoints,
   useWorkloadNames,
   fnLabel,
@@ -216,6 +219,7 @@ function Robustness({ d, pid, defaults }) {
 }
 
 function Hero({ d, rec, p, onDiagram }) {
+  const partnerWords = usePartnerWords();
   const units = d.metric_units || {};
   const m = (p && p.metrics) || {};
   const feasible = p ? p.feasible : d.counts && d.counts.feasible > 0;
@@ -235,7 +239,7 @@ function Hero({ d, rec, p, onDiagram }) {
             okText="Meets every requirement"
             badText=${nViol ? `Violates ${plural(nViol, "requirement")}` : "Violates a requirement"}
           />
-          ${rec.tier === "reference" ? html`<${Badge} variant="outline" title="Generic IP or the core alone, not partner IP">${tierLabel(rec.tier)}</${Badge}>` : null}
+          ${rec.tier === "reference" && partnerWords ? html`<${Badge} variant="outline" title="Generic IP or the core alone, not partner IP">${tierLabel(rec.tier)}</${Badge}>` : null}
         </div>
       </div>
       <div class="xr-hero-actions">
@@ -255,11 +259,12 @@ function Hero({ d, rec, p, onDiagram }) {
 
 /** Everything the engine says about the recommendation, as one list of short bullets. */
 function WhyThis({ d, rec, onToggle, sel }) {
-  const why = sentences(readable(rec.explanation, d.names));
+  const partnerWords = usePartnerWords();
+  const why = sentences(readable(rec.explanation, d.names)).filter((t) => partnerWords || !PARTNER_SENTENCE.test(t));
   const notes = [];
   if (d.counts && d.counts.points > 0 && d.counts.feasible === 0) notes.push("No design meets every requirement: the ranking is among the designs that violate the fewest. All designs lists what each one violates.");
-  if (d.gap) notes.push(`No feasible design built from partner IP runs the AI work the host core cannot.${rec.tier === "reference" ? " The recommendation is a reference design." : ""}`);
-  if (d.partner_needed === false) {
+  if (d.gap && partnerWords) notes.push(`No feasible design built from partner IP runs the AI work the host core cannot.${rec.tier === "reference" ? " The recommendation is a reference design." : ""}`);
+  if (d.partner_needed === false && partnerWords) {
     notes.push(`${d.has_ai_jobs === false ? "The use case has no AI workload" : "The host core alone runs every AI workload at its rate and deadline"}, so all designs are ranked by score.`);
   }
   return html`<div class="stack gap-12">
@@ -276,7 +281,7 @@ function WhyThis({ d, rec, onToggle, sel }) {
             ]
           : null,
         rec.decided_by && rec.decided_by.length ? ["Decided by", humanize(decidedText(rec.decided_by))] : null,
-        d.best_partner && d.best_partner.point_id && d.best_partner.point_id !== rec.point_id
+        partnerWords && d.best_partner && d.best_partner.point_id && d.best_partner.point_id !== rec.point_id
           ? ["Best with partner IP", html`<span><${PointName} n=${d.names && d.names[d.best_partner.point_id]} id=${d.best_partner.point_id} inline /> (rank ${fmtInt(d.best_partner.rank)})</span>`]
           : null,
         ...(rec.boot_checks || []).map((b) => [
@@ -290,6 +295,7 @@ function WhyThis({ d, rec, onToggle, sel }) {
 }
 
 function Others({ d, recs, byId, sel, onToggle, onDiagram }) {
+  const partnerWords = usePartnerWords();
   const units = d.metric_units || {};
   const metric = (k) => ({
     key: k,
@@ -307,7 +313,7 @@ function Others({ d, recs, byId, sel, onToggle, onDiagram }) {
       label: "Design",
       render: (r) => {
         const p = byId.get(r.point_id);
-        const why = sentences(readable(r.explanation, d.names));
+        const why = sentences(readable(r.explanation, d.names)).filter((t) => partnerWords || !PARTNER_SENTENCE.test(t));
         const change = (r.what_would_change || []).map((w) => readable(String(w), d.names));
         const c = d.sensitivity && (d.sensitivity.candidates || []).find((x) => x.point_id === r.point_id);
         return html`<div class="stack gap-4 xr-design-cell">
@@ -421,10 +427,12 @@ function Gaps({ d, scenario }) {
   </div>`;
 }
 
-function RecPartnerIPs({ pid, scenario, uc }) {
+function RecPartnerIPs({ pid, scenario, uc, own }) {
   const s = usePoints(uc, pid ? [pid] : [], scenario);
   const wl = useWorkloadNames(scenario);
   const p = s.data[0];
+  // own: the visitor's IP in the design, as its own disclosure, or nothing when the design uses none
+  if (own) return p ? html`<${PartnerIPs} p=${p} wl=${wl} />` : null;
   return s.loading && !p
     ? html`<${Loading} label="Loading…" minHeight=${60} />`
     : s.error
@@ -434,8 +442,9 @@ function RecPartnerIPs({ pid, scenario, uc }) {
         : null;
 }
 
-function Recommendation({ d, uc, scenario, sel, onToggle, onDiagram, renderModel, quiet }) {
+function Recommendation({ d, uc, scenario, sel, onToggle, onDiagram, renderModel, renderTop, quiet }) {
   const defaults = useDefaults();
+  const partnerWords = usePartnerWords();
   const recs = d.recommendations || [];
   if (!recs.length) {
     return html`<${EmptyState} icon="award" title="No recommendation" description="No design could be ranked." />`;
@@ -459,6 +468,7 @@ function Recommendation({ d, uc, scenario, sel, onToggle, onDiagram, renderModel
   return html`<div class="stack gap-16">
     ${callout}
     <${Hero} d=${d} rec=${rec} p=${p1} onDiagram=${onDiagram} />
+    ${renderTop ? renderTop({ d, rec }) : null}
     <div class="xr-disclosures">
       ${renderModel ? renderModel({ d, rec, point: p1 }) : null}
       <${Details} summary="Why this design" meta=${rec.decided_by && rec.decided_by.length ? `Decided by ${decidedText(rec.decided_by)}` : null}>
@@ -485,15 +495,17 @@ function Recommendation({ d, uc, scenario, sel, onToggle, onDiagram, renderModel
             </div>
           </${Details}>`
         : null}
-      <${Details} summary="Partner IP" meta=${partnerMeta}>
-        <${RecPartnerIPs} pid=${rec.point_id} scenario=${scenario} uc=${uc} />
-      </${Details}>
-      ${gaps.length
+      ${partnerWords
+        ? html`<${Details} summary="Partner IP" meta=${partnerMeta}>
+            <${RecPartnerIPs} pid=${rec.point_id} scenario=${scenario} uc=${uc} />
+          </${Details}>`
+        : html`<${RecPartnerIPs} pid=${rec.point_id} scenario=${scenario} uc=${uc} own />`}
+      ${partnerWords && gaps.length
         ? html`<${Details} summary="Portfolio gaps" meta=${`${gaps.length}`}>
             <${Gaps} d=${d} scenario=${scenario} />
           </${Details}>`
         : null}
-      ${ref && ref.point_id && ref.point_id !== rec.point_id
+      ${partnerWords && ref && ref.point_id && ref.point_id !== rec.point_id
         ? html`<${Details} summary="Reference design" meta="Best without partner IP">
             <${ReferenceDesign} d=${d} r1=${rec.point_id} byId=${byId} sel=${sel} onToggle=${onToggle} onDiagram=${onDiagram} />
           </${Details}>`
@@ -503,7 +515,7 @@ function Recommendation({ d, uc, scenario, sel, onToggle, onDiagram, renderModel
 }
 
 // ------------------------------------------------------------------------------------------------ the view
-export function ResultsView({ uc, scenario, view, sel, hrefFor, rerunHref, renderModel, ucLabel, highlight, notice }) {
+export function ResultsView({ uc, scenario, view, sel, hrefFor, rerunHref, renderModel, renderTop, ucLabel, highlight, notice }) {
   const s = useSummary(uc, scenario);
   const runs = useRunsList(scenario);
   const d = s.data;
@@ -553,7 +565,7 @@ export function ResultsView({ uc, scenario, view, sel, hrefFor, rerunHref, rende
     <${SelectionBar} sel=${sel} d=${d} scenario=${scenario} setSel=${setSel} go=${go} />
     <div class="xr-view">
       ${current === "recommendation"
-        ? html`<${Recommendation} d=${d} uc=${uc} scenario=${scenario} sel=${sel} onToggle=${toggle} onDiagram=${onDiagram} renderModel=${renderModel} quiet=${!!d.stale} />`
+        ? html`<${Recommendation} d=${d} uc=${uc} scenario=${scenario} sel=${sel} onToggle=${toggle} onDiagram=${onDiagram} renderModel=${renderModel} renderTop=${renderTop} quiet=${!!d.stale} />`
         : current === "pareto"
           ? html`<${Pareto} d=${d} uc=${uc} scenario=${scenario} sel=${sel} onToggle=${toggle} setSel=${setSel} go=${go} />`
           : current === "points"

@@ -4,6 +4,7 @@ import { html, useState } from "../lib/preact.js";
 import { errorMessage } from "../lib/api.js";
 import { navigate } from "../lib/router.js";
 import { useApp } from "../lib/store.js";
+import { useSession } from "../lib/session.js";
 import { STEPS, StepStrip, stepHref, studyProgress, uniqueName, useStudy } from "../lib/study.js";
 import { Button, Callout, EmptyState, Icon, InfoTip, Loading, Menu, PageHeader, RelTime, Spinner, toast } from "../lib/components.js";
 import { ModelSource } from "./velo/model_source.js";
@@ -127,6 +128,13 @@ function StudyList() {
   </div>`;
 }
 
+/** One quiet line: the studies live in a temporary private workspace. */
+function SessionNote() {
+  const { workspace, idle_minutes: idle } = useSession();
+  if (workspace !== "private") return null;
+  return html`<p class="session-note">Private session · cleared when you leave${idle ? ` or after ${idle} min idle` : ""}</p>`;
+}
+
 export default function HomePage() {
   const { studies, studiesLoading, studiesError, reloadList, openNewStudy } = useStudy();
   const [retrying, setRetrying] = useState(false);
@@ -157,5 +165,6 @@ export default function HomePage() {
           </div>`
         : studiesError
           ? html`<${EmptyState} icon="flask-conical" title="No studies to show" />`
-          : html`<${Hero} first />`}`;
+          : html`<${Hero} first />`}
+    <${SessionNote} />`;
 }

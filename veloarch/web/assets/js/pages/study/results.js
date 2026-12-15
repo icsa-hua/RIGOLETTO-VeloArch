@@ -15,6 +15,7 @@ import { VIEW_PATH, Verdict, cached, readable, selFromQuery, usePoints, useRunsL
 import { ResultsView } from "../dse/results_view.js";
 import { latestResult } from "../dse/results_run.js";
 import { jobUtilisation } from "../dse/results_details.js";
+import { NeedsIP, WithYourIP } from "../dse/own_ip.js";
 
 const enc = encodeURIComponent;
 
@@ -258,6 +259,8 @@ export default function StudyResults({ params, query }) {
       ucLabel=${ucLabel}
       highlight=${study.workload_id}
       renderModel=${({ d, rec }) => html`<${YourModel} study=${study} d=${d} rec=${rec} />`}
+      renderTop=${({ d, rec }) => html`<${NeedsIP} study=${study} uc=${d.uc || study.use_case} pid=${rec.point_id} />
+        <${WithYourIP} study=${study} hrefFor=${hrefFor} units=${d.metric_units} />`}
     />
     <${StepFooter} study=${study} step="results" />`;
 }

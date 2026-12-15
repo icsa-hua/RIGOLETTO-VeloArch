@@ -4,6 +4,7 @@ import { errorMessage } from "../lib/api.js";
 import { fmtInt } from "../lib/format.js";
 import { useApp } from "../lib/store.js";
 import { AirInstallHelp } from "../lib/airchitec.js";
+import { UnlockButton, useSession } from "../lib/session.js";
 import {
   Button,
   Callout,
@@ -57,6 +58,7 @@ function AppearanceCard() {
 
 function ProfileCard() {
   const { settings, saveSettings, airAvailable, info } = useApp();
+  const { unlocked, can_unlock: canUnlock } = useSession();
   const [saving, setSaving] = useState(null);
   const [error, setError] = useState(null);
   const current = (settings && settings.dse_profile) || (info && info.airchitec && info.airchitec.profile) || null;
@@ -77,6 +79,7 @@ function ProfileCard() {
     title=${html`Exploration profile<${InfoTip} text=${airAvailable
       ? "How much of the design space the exploration engine searches. Applies to explorations started after the change; results computed earlier in this server session are reused until it restarts."
       : "Matters only for architecture exploration, which needs the exploration engine."} />`}
+    actions=${unlocked || !canUnlock ? null : html`<${UnlockButton} variant="ghost" />`}
   >
     <${Stack} gap=${14}>
       <${RadioGroup}
@@ -85,7 +88,7 @@ function ProfileCard() {
         value=${saving || current}
         onChange=${choose}
         options=${PROFILES}
-        disabled=${!airAvailable || !!saving}
+        disabled=${!airAvailable || !!saving || !unlocked}
       />
       ${error ? html`<${Callout} kind="error" title="The profile was not saved">${errorMessage(error)}</${Callout}>` : null}
     </${Stack}>
@@ -120,6 +123,7 @@ function EngineCard() {
 
 function AboutCard() {
   const { info } = useApp();
+  const session = useSession();
   const limits = info.limits || {};
   const features = info.features || {};
   const yesNo = (on, yes, no) => html`<${Status} ok=${!!on}>${on ? yes : no}</${Status}>`;
@@ -140,7 +144,8 @@ function AboutCard() {
         ["Largest model input", limits.max_input_elements !== undefined ? `${fmtInt(limits.max_input_elements)} elements` : null],
         ["Parallel analyses", limits.max_workers !== undefined ? fmtInt(limits.max_workers) : null],
         ["Model class uploads", yesNo(features.code_upload, "Allowed", "Disabled by the administrator")],
-        ["Sign-in", yesNo(features.auth, "Password required", "Off (local use)")],
+        ["Session", session.workspace === "private" ? `Private · cleared after ${fmtInt(session.idle_minutes || 30)} min idle` : "Shared"],
+        session.lock && session.can_unlock ? ["Lock", yesNo(session.unlocked, "Unlocked", "Locked")] : null,
         ["API documentation", yesNo(features.api_docs, "Available", "Disabled")],
       ]}
     />

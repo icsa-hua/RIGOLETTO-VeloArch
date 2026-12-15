@@ -76,6 +76,7 @@
  *   TooltipLayer, ConfirmHost, Toaster     overlays mounted once by the app shell
  *   ICON_SPRITE        the URL of the icon sprite
  *   cx(...classes)     joins truthy class names;  useUid(prefix) a stable unique id;  useMediaQuery(query) → bool
+ *   createStore(initial) → {get, set(value|fn), subscribe(fn)}; useStore(store) → its value (re-renders on change)
  */
 import {
   Component,
@@ -125,7 +126,7 @@ export function useMediaQuery(query) {
   return matches;
 }
 
-function createStore(initial) {
+export function createStore(initial) {
   let value = initial;
   const subscribers = new Set();
   return {
@@ -141,7 +142,7 @@ function createStore(initial) {
   };
 }
 
-function useStore(store) {
+export function useStore(store) {
   const [value, setValue] = useState(store.get());
   useEffect(() => {
     setValue(store.get());

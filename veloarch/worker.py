@@ -33,7 +33,8 @@ POLL_SECONDS = 0.1
 LOG_TAIL_CHARS = 4000
 _SUBJECT = {"analyze": "the analysis", "handoff": "the hand-over export"}
 _PATH_FIELDS = ("weights", "code", "out_dir")
-_HIDDEN_ENV = ("VELOARCH_AUTH_USER", "VELOARCH_AUTH_PASSWORD")   # the child runs user code: no server secrets
+_HIDDEN_ENV = ("VELOARCH_AUTH_USER", "VELOARCH_AUTH_PASSWORD",    # the child runs user code: no server secrets
+               "VELOARCH_LOCK_PASSWORD")
 _PACKAGE_PARENT = Path(__file__).resolve().parent.parent
 
 

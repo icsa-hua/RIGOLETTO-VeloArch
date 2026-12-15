@@ -30,6 +30,10 @@
  *                                    reloading the same source (pair with <Loading>); opts: {enabled = true}
  *   useAction(fn)                    hook → [run, {busy, error, reset}] for buttons: run(...args) awaits fn, captures
  *                                    the error (returns undefined on failure) and tracks busy
+ *   onWorkspaceChange(fn)            fn() runs once when a response names another workspace (header
+ *                                    X-VeloArch-Workspace) than the first one this page saw: the session was replaced
+ *   forgetWorkspace()                stop watching (before a deliberate reset)
+ *   watchWorkspaceAfresh()           the next workspace named becomes the first one (after a deliberate reset)
  */
 import { useCallback, useEffect, useRef, useState } from "./preact.js";
 
@@ -46,6 +50,31 @@ export class ApiError extends Error {
     this.url = url;
     this.source = source;
     this.rawMessage = rawMessage;
+  }
+}
+
+// The server gives each visitor a temporary workspace and names it in every answer. Another name later means the
+// workspace was replaced (idle too long, reset in another tab, server restart): the page's state no longer applies.
+const workspace = { first: null, changed: false, off: false, handler: null };
+
+export function onWorkspaceChange(fn) {
+  workspace.handler = fn;
+}
+
+export function forgetWorkspace() {
+  workspace.off = true;
+}
+
+export function watchWorkspaceAfresh() {
+  workspace.first = null;
+}
+
+function noteWorkspace(token) {
+  if (!token || workspace.off || workspace.changed) return;
+  if (workspace.first === null) workspace.first = token;
+  else if (token !== workspace.first) {
+    workspace.changed = true;
+    if (workspace.handler) workspace.handler();
   }
 }
 
@@ -109,11 +138,12 @@ function detailText(detail) {
 }
 
 function statusText(status) {
-  if (status === 401) return "You are not signed in, or your session ended. Reload the page to sign in again.";
+  if (status === 401) return "Your session ended. Reload the page.";
   if (status === 403) return "This action is not allowed.";
   if (status === 404) return "Not found.";
   if (status === 413) return "The upload is larger than the server accepts.";
   if (status === 429) return "Too many requests. Wait a moment and try again.";
+  if (status === 503) return "VeloArch is busy right now. Try again in a few minutes.";
   if (status >= 500) return `The server could not complete the request (HTTP ${status}). See the server log for details.`;
   return `The request failed (HTTP ${status}).`;
 }
@@ -125,7 +155,7 @@ function makeError(status, body, url) {
   if (body && typeof body === "object") {
     detail = body.detail !== undefined ? body.detail : body.error !== undefined ? body.error : body;
     raw = detailText(detail);
-  } else if (typeof body === "string" && body && body.length < 300 && !/^\s*</.test(body) && status < 500) {
+  } else if (typeof body === "string" && body && body.length < 300 && !/^\s*</.test(body) && (status < 500 || status === 503)) {
     raw = body.trim();
   }
   if (!raw) raw = statusText(status);
@@ -170,6 +200,7 @@ async function request(url, opts = {}) {
     if (err && err.name === "AbortError") throw err;
     throw new ApiError(NETWORK_MESSAGE, { status: 0, url: target, source: sourceOf(url) });
   }
+  noteWorkspace(res.headers.get("X-VeloArch-Workspace"));
   if (!res.ok) throw makeError(res.status, await readBody(res), target);
   if (raw) return res;
   return readBody(res);
@@ -250,6 +281,7 @@ function uploadDirect(url, formData, { onProgress, signal, method = "POST" } = {
       };
     }
     xhr.onload = () => {
+      noteWorkspace(xhr.getResponseHeader("X-VeloArch-Workspace"));
       const type = xhr.getResponseHeader("content-type") || "";
       let body = xhr.responseText;
       if (type.includes("json")) {

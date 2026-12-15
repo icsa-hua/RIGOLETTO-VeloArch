@@ -150,6 +150,7 @@ const STEPS = [
     lead: "Let the exploration engine search the design space.",
     youDo: [
       "Check the summary line: the use case, your model and the other workloads, and the design-space profile (Quick or Full, set in [Settings](#/settings)). **Advanced** holds the sensitivity (Monte Carlo) samples and the seed.",
+      "Optional: **Add your IP** to describe a block of your own; the exploration then builds designs with it.",
       "Press **Run exploration**.",
     ],
     youGet: [
@@ -168,7 +169,8 @@ const STEPS = [
       "Select up to three designs to compare them side by side.",
     ],
     youGet: [
-      "The recommended architecture, whether it meets every requirement and four key numbers. Why it ranks first, what would change it, robustness, trust and partner IP open on a click.",
+      "The recommended architecture, whether it meets every requirement and four key numbers. Why it ranks first, what would change it, robustness and trust open on a click.",
+      "**With your IP**: the best designs that use the IP you added on the Exploration step.",
       "How your model runs on the recommended architecture, next to the roofline estimate of step 2.",
     ],
     note: "[Reading the results](#/guide/results) explains every part of this page.",
@@ -673,7 +675,7 @@ const EXPLORATION_GROUPS = [
         name: "Provenance",
         unit: "where each value comes from",
         body: [
-          "Every input value carries a letter: **A** assumption, **E** estimate, **D** taken from a document, **P** a partner's statement, **C** calibrated against measurements, **M** measured. Assumptions and estimates are the least certain; measurements the most.",
+          "Every input value carries a letter: **A** assumption, **E** estimate, **D** taken from a document, **P** stated by the IP owner, **C** calibrated against measurements, **M** measured. Assumptions and estimates are the least certain; measurements the most.",
         ],
       },
       {
@@ -720,6 +722,20 @@ const EXPLORATION_GROUPS = [
     title: "Your data",
     intro: "Where your changes live.",
     terms: [
+      {
+        id: "session",
+        name: "Session",
+        unit: "temporary and private",
+        body: [
+          "Your studies, models and changes live in a private session on the server. It is deleted after 30 idle minutes, on a new visit, or with **Start over** in the top bar. Download the report to keep the result.",
+        ],
+      },
+      {
+        id: "your-ip",
+        name: "Your IP",
+        unit: "an IP card of your own",
+        body: ["Added on the Exploration step: the exploration builds designs with it next to the generic cards, and Results lists the best ones."],
+      },
       {
         id: "study-data",
         name: "Study data",
@@ -933,7 +949,7 @@ const FAQ_GROUPS = [
       {
         id: "no-answer",
         q: "A banner says the server is not answering.",
-        a: ["VeloArch has stopped or the connection dropped. Start it again (`python app.py` or `veloarch serve`) and press **Try again**. Your data is kept."],
+        a: ["VeloArch has stopped or the connection dropped. Start it again (`python app.py` or `veloarch serve`) and press **Try again**. A session is temporary: it is cleared after 30 idle minutes, on a new visit, with **Start over**, or when the server restarts, so download your report before you leave."],
       },
     ],
   },
@@ -1372,7 +1388,8 @@ function ResultsSection() {
         "**Four numbers**: latency against the deadline, power, area and the capacity used on the busiest engine.",
         "**Why this design** (row): the objectives that decided against the runner-up.",
         "**What would change it** and **Close alternatives** (rows): the closest designs and the changes that would swap them.",
-        "**Your model on this architecture** (row): its latency against the deadline and the load it puts on the engines, next to the roofline estimate of step 2 for context. Robustness, Trust and Partner IP are rows too.",
+        "**Your model on this architecture** (row): its latency against the deadline and the load it puts on the engines, next to the roofline estimate of step 2 for context. Robustness and Trust are rows too.",
+        "**With your IP**: the best designs that use your own IP cards, when you added some.",
       ]} />
     </div>
 

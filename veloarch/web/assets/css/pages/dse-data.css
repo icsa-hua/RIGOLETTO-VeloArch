@@ -89,6 +89,11 @@
 .wz-steps { padding: 2px 0 4px; }
 .wz-steps .step-btn { cursor: pointer; }
 .wz-steps .step.is-todo .step-btn:hover .step-dot { border-color: var(--text-3); }
+/* phone width: the numbers of every step, the name of the current one only (no cut-off labels) */
+@media (max-width: 719px) {
+  .wz-steps .step:not(.is-current) .step-label { display: none; }
+  .wz-steps .step + .step::before { width: 16px; margin: 0 6px; }
+}
 .wz-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
 .wz-main { min-width: 0; }
 .wz-side { position: sticky; top: calc(var(--topbar-h) + 16px); display: flex; flex-direction: column; gap: 16px; min-width: 0; max-height: calc(100vh - var(--topbar-h) - 32px); overflow: auto; scrollbar-width: thin; }

@@ -8,11 +8,15 @@
  *     onStarted   an analysis job was accepted (POST /api/models or /api/models/from-sample → 202 job)
  *     onPicked    an analysed model was chosen ("library") or a model entered by hand was created ("manual")
  *   UploadForm, SampleList, LibraryPicker, ManualForm   the four parts, usable on their own
+ *   While the session is locked, own model files are closed (loading one runs its code): "upload" shows a locked
+ *   block with Unlock instead of the form, and ModelSource opens on the samples (unless initialMode says otherwise).
+ *   On a server without an unlock password "upload" is not offered at all.
  */
 import { html, useEffect, useState } from "../../lib/preact.js";
 import { errorMessage, upload, useApi, velo } from "../../lib/api.js";
 import { fmtFlops, fmtShape, parseShape } from "../../lib/format.js";
 import { useApp } from "../../lib/store.js";
+import { LockedBlock, useSession } from "../../lib/session.js";
 import {
   Button,
   Callout,
@@ -29,6 +33,7 @@ import {
   Segmented,
   Select,
   Table,
+  icon,
 } from "../../lib/components.js";
 import { DEFAULT_SHAPE, ModelStatus, SHAPE_PRESETS, TASKS, taskLabel } from "./common.js";
 
@@ -336,16 +341,26 @@ export function ManualForm({ onPicked, submitLabel = "Add model" }) {
 }
 
 // ------------------------------------------------------------------------------------------------ all together
-export function ModelSource({ modes = ["upload", "sample"], onStarted, onPicked, excludeId, compact, submitLabel, initialMode }) {
-  const [mode, setMode] = useState(initialMode && modes.includes(initialMode) ? initialMode : modes[0]);
+export function ModelSource({ modes: given = ["upload", "sample"], onStarted, onPicked, excludeId, compact, submitLabel, initialMode }) {
+  const { unlocked, can_unlock: canUnlock } = useSession();
+  // a server without an unlock password offers no uploads of own model files at all (loading one runs its code)
+  const modes = !unlocked && !canUnlock && given.length > 1 ? given.filter((m) => m !== "upload") : given;
+  const [mode, setMode] = useState(() => {
+    if (initialMode && modes.includes(initialMode)) return initialMode;
+    return modes[0] === "upload" && !unlocked && modes.includes("sample") ? "sample" : modes[0];
+  });
   useEffect(() => {
     if (!modes.includes(mode)) setMode(modes[0]);
   }, [modes.join(",")]);
   return html`<div class="stack gap-16 velo-source">
     ${modes.length > 1
-      ? html`<${Segmented} value=${mode} onChange=${setMode} options=${modes.map((m) => MODES[m])} ariaLabel="How to add the model" />`
+      ? html`<${Segmented} value=${mode} onChange=${setMode} options=${modes.map((m) => (m === "upload" && !unlocked ? { ...MODES.upload, icon: icon("lock") } : MODES[m]))} ariaLabel="How to add the model" />`
       : null}
-    ${mode === "upload" ? html`<${UploadForm} onStarted=${onStarted} compact=${compact} submitLabel=${submitLabel} />` : null}
+    ${mode === "upload"
+      ? unlocked
+        ? html`<${UploadForm} onStarted=${onStarted} compact=${compact} submitLabel=${submitLabel} />`
+        : html`<${LockedBlock} title="Your own model" />`
+      : null}
     ${mode === "sample" ? html`<${SampleList} onStarted=${onStarted} />` : null}
     ${mode === "library" ? html`<${LibraryPicker} onPicked=${onPicked} excludeId=${excludeId} />` : null}
     ${mode === "manual" ? html`<${ManualForm} onPicked=${onPicked} />` : null}

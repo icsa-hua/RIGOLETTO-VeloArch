@@ -32,6 +32,7 @@ import { html, useCallback, useEffect, useMemo, useState } from "../../lib/preac
 import { air, errorMessage, useApi, withScenario } from "../../lib/api.js";
 import { DASH, fmtNum, fmtSI, isNum } from "../../lib/format.js";
 import { BASE_SCENARIO, useScenario } from "../../lib/store.js";
+import { sessionNow } from "../../lib/session.js";
 import { ProvBadge, RemoveDocDialog, plain, useAirData, useScenarioWrite, useScopeName } from "../../lib/airchitec.js";
 import { Badge, Icon, SafeHtml, cx, icon } from "../../lib/components.js";
 
@@ -170,7 +171,9 @@ export function useVeloModels() {
 
 // ------------------------------------------------------------------------------------------------ IP-card words
 export const FAMILY_LABEL = { ai_numeric: "AI and numeric", non_ai: "Function unit" };
-export const cardTypeLabel = (t) => (t === "partner" ? "Partner IP" : t === "generic" ? "Generic template" : t || "");
+// without partner IP in the explorations, the only partner-type cards are the visitor's own
+export const cardTypeLabel = (t) =>
+  t === "partner" ? (sessionNow().partner_ips_in_explorations === false ? "Your IP" : "Partner IP") : t === "generic" ? "Generic template" : t || "";
 const ACRONYMS = new Set(["ai", "isa", "ip", "hsm", "dla", "iommu", "trng", "cgra", "simd", "npu", "vpu", "cpu", "fpu", "dma", "ecc", "asil", "pqc", "dram"]);
 /** "fixed_function_dla" → "Fixed function DLA" */
 export function classLabel(c) {

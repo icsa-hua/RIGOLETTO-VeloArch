@@ -42,13 +42,26 @@ A **study** takes one model from its analysis to a recommendation for one use ca
 Steps 1, 2 and 6 are VeloArch's own and always work. Steps 3 to 5 need the exploration engine (AIrchitec); when it is
 not installed they say so and show how to install it.
 
+**Your workspace.** Everything you do is in a private, temporary workspace of your own: other visitors cannot see
+it, and it is not kept. It is deleted after 30 minutes without use, when you choose **Start over** in the top bar
+(which deletes everything at once and gives you a fresh, empty workspace), and when the server restarts. Every new
+visit starts with an empty workspace; a reload keeps your work, and tabs open at the same time share it. Download
+what you need (the study package, the report) before you leave. A server run with `VELOARCH_SESSIONS=0` has one
+shared workspace instead, kept on the server.
+
+**Own model files.** Loading a PyTorch file runs its code on the server, so a shared server may not offer **Upload**:
+use a sample model. (A server with an unlock password shows **Unlock** instead; it holds for your workspace until it
+ends.) Everything else is open: the sample models, models given by their totals, hardware, the roofline, studies,
+use cases, your own IP cards, explorations, results and reports.
+
 ## 2. The six steps
 
 ### Step 1 · Model
 
 Add the model and let VeloArch measure it.
 
-- **Upload** the model file (`.pt` or `.pth`). Open **Class file (.py)** and add the class file when the file holds
+- **Upload** the model file (`.pt` or `.pth`). Shared servers may not offer it: loading a PyTorch file runs its
+  code on the server. Open **Class file (.py)** and add the class file when the file holds
   only weights (a state dict) or a model class of your own; the script must create the model with `model = …`, a
   `get_model()` function, or a class that takes no arguments.
 - Give a **name**, the **task** (classification, segmentation, object detection, other) and the **input shape**,
@@ -109,16 +122,25 @@ The exploration runs on the server: you may leave the page or reload it; it pick
 When it finishes, the app opens the results. Quick takes seconds; Full searches the complete space and can take
 minutes the first time. Earlier runs of the study are under **Previous runs**.
 
+#### Your IP (optional)
+
+Explore with an IP block of your own. Before you run the exploration, press **Add your IP** under **Your IP**: the
+IP card wizard opens in the study's own data and asks for the block's values step by step. The exploration then
+uses your card next to the generic ones. **Results** and the **Report** show **With your IP**: the best designs
+that use your card. Your card stays in your workspace and is deleted with it.
+
 ### Step 5 · Results
 
-Three tabs: **Recommendation**, **Alternatives** and **Details**. See section 3.
+Three tabs: **Recommendation**, **Alternatives** and **Details**. See section 3. When you added your own IP card,
+**With your IP** shows the best designs that use it.
 
 ### Step 6 · Report
 
 One document for the study, and the place where everything the steps keep short is written out in full: the model
 analysis with every layer and warning, the roofline table with both latencies, the use case's requirements and the
 workloads it assumed, the attach cross-check, the exploration settings, the recommendation with its reasons,
-robustness, trust and partner IP, the top alternatives, and the exploration engine's own report parts. Untick parts
+robustness and trust, **With your IP** when you added a card, the top alternatives, and the exploration engine's own
+report parts. Untick parts
 under **Contents** to leave them out, then **Save as PDF** (a print view; choose "Save as PDF" as the printer) or
 **Download Markdown**. Without the exploration engine the report holds the VeloArch part only.
 
@@ -149,8 +171,10 @@ Below the card, closed rows open on a click:
   the roofline estimate of step 2. The two differ because they model different things: step 2 is one accelerator,
   the exploration engine a whole system (host core, several engines, memories, interconnect, offload costs).
 - **Why this design** (what decided against the runner-up), **What would change it**, **Close alternatives**,
-  **Robustness**, **Trust**, **Partner IP**, **Portfolio gaps** and **Reference design** (the best design without
-  the project's own IP).
+  **Robustness** and **Trust**.
+- On a server with partner IPs (`VELOARCH_PARTNER_IPS=1`) only: **Partner IP**, **Portfolio gaps** and
+  **Reference design** (the best design without the project's own IP). The same holds for these parts of the
+  report.
 
 The **Alternatives** tab has the **Pareto front** (every mark a candidate design; pick the two numbers on the axes;
 filled marks are feasible, hollow ones are not; the marker shape shows how the accelerator is integrated; click up
@@ -190,7 +214,7 @@ in it **Adjusted**.
 | Roofline | Compare several models on several targets at once, outside a study. |
 | Use cases | Every use case: profile, requirements, workloads. Create, duplicate or edit one in a study. |
 | Workloads | DNN and non-AI workloads, layer by layer; import an ONNX model directly. |
-| IP cards | The hardware building blocks and the source of every value; create or adjust a card. |
+| IP cards | The hardware building blocks and the source of every value: the generic templates and your own cards. Create or adjust a card in a study. |
 | Explorations | Every exploration run, with the same result views as a study. |
 | Across use cases | How each design fits every use case, the minimal change, platform families and a design builder. |
 | Design space | The dimensions and values the exploration searches. |
@@ -255,9 +279,11 @@ The formulas, the presets and what changed in 2.0 are in [MODEL.md](MODEL.md).
 
 ## 6. Settings
 
-**Settings** holds the theme (light, dark or the system's), the exploration **profile** (Full or Quick) and,
-under **About**, the versions (VeloArch and the exploration engine), the data folder, the limits (largest upload,
-analysis time limit, largest input), whether sign-in is on, and links to the API documentation.
+**Settings** holds the theme (light, dark or the system's), the exploration **profile** (Full or Quick; changing it
+may need **Unlock**, because it applies to the whole server) and, under **About**, the versions (VeloArch and the
+exploration engine), the limits (largest upload, analysis time limit, largest input), whether sign-in is on, the
+session (private, and after how many idle minutes it is cleared, or shared), and links to the API documentation. The
+data folder shown there is your workspace's temporary folder on the server.
 
 ## 7. FAQ and troubleshooting
 
@@ -295,7 +321,17 @@ budget, are the usual causes; check the values in step 3, or add your model alon
 **Why do the recommendation and step 2 show different latencies?** Step 2 is the roofline of one accelerator; the
 exploration engine models a whole system.
 
-**Where is my data?** In the data folder shown in Settings › About. Stop VeloArch and copy it to back it up.
+**Where is my data?** Nowhere permanent. It lives in your temporary workspace and is deleted when the workspace
+ends. Download what you need (the study package, the report) before you leave; **Start over** deletes everything at
+once. On a server run with `VELOARCH_SESSIONS=0` it is in the data folder: stop VeloArch and copy it to back it up.
+
+**My work is gone.** The workspace ended: 30 minutes without use, **Start over** (also from another tab), or a
+server restart. The app then starts again with an empty workspace.
+
+**Something is locked.** Choose **Unlock** and give the password. After 5 wrong tries, choose **Start over** to try
+again. A server without a password keeps the locked parts locked, unless only your own computer can reach it.
+
+**“VeloArch is busy right now.”** All workspaces of the server are in use. Try again in a few minutes.
 
 **“invalid Host header”, “cross-site request refused”, upload too large.** These are server settings
 (`VELOARCH_ALLOWED_HOSTS`, the reverse proxy's headers, `VELOARCH_MAX_UPLOAD_MB`); see
@@ -306,8 +342,8 @@ exploration engine models a whole system.
 - **Tab** / **Shift Tab** move between controls; **Enter** or **Space** presses the focused one; **Esc** closes a
   dialog, menu or drawer and clears a search box; **←** / **→** switch tabs (**Home** / **End** jump to the ends).
 - Every chart has a **Table** button with the same numbers.
-- Addresses are shareable: a page, a selection or a guide entry opens the same view for a colleague on the same
-  server.
+- Addresses of guide entries and of the base data are shareable. Your studies are in your private workspace, so a
+  colleague cannot open them (only on a server with one shared workspace).
 - Long jobs run on the server; the jobs indicator in the top bar lists them.
 - Tables sort when you click a column title.
 - Reports open in a print view: use the browser's Print to save them as PDF.

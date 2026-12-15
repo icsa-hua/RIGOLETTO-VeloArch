@@ -6,6 +6,7 @@ import { navigate } from "../lib/router.js";
 import { fmtBytes, fmtFlops, fmtInt, fmtIntensity, fmtRatio, fmtShape, isNum, plural } from "../lib/format.js";
 import { JobProgress, useJob } from "../lib/jobs.js";
 import { StepStrip, reasonText, useStudy } from "../lib/study.js";
+import { useSession } from "../lib/session.js";
 import {
   Button,
   Callout,
@@ -160,6 +161,7 @@ const LIST_COLUMNS = ["task_type", "input_shape", "operations", "status", "studi
 function ModelList() {
   const models = useApi("/api/models");
   const { studies, openNewStudy, reloadList } = useStudy();
+  const { unlocked } = useSession();
   const [adding, setAdding] = useState(null);
   const [renaming, setRenaming] = useState(null);
   const [selected, setSelected] = useState([]);
@@ -216,7 +218,7 @@ function ModelList() {
     description="Every analysed model"
     actions=${html`
       ${list.length ? html`<${Button} icon="chart-spline" disabled=${!chosen.length} href=${chosen.length ? rooflineHref({ models: chosen }) : undefined} title=${chosen.length ? "Compare the selected models on hardware" : "Select models in the table first"}>Compare${chosen.length ? ` ${chosen.length}` : ""}</${Button}>` : null}
-      <${Button} variant="primary" icon="plus" onClick=${() => setAdding("upload")}>Add model</${Button}>
+      <${Button} variant="primary" icon="plus" onClick=${() => setAdding(unlocked ? "upload" : "sample")}>Add model</${Button}>
     `}
   />`;
 

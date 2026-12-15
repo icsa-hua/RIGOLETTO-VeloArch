@@ -51,6 +51,7 @@ import {
   readable,
   stageLabel,
   tierLabel,
+  usePartnerWords,
   useAir,
   usePage,
   usePoints,
@@ -251,6 +252,7 @@ function facetOptions(values, label, show = (v) => v) {
 }
 
 export function PointsTable({ d, uc, scenario, sel, onToggle }) {
+  const partnerWords = usePartnerWords();
   const [f, setF] = useState(NO_FILTER);
   const [text, setText] = useState("");
   const [sort, setSort] = useState({ key: "rank", dir: "asc" });
@@ -336,7 +338,7 @@ export function PointsTable({ d, uc, scenario, sel, onToggle }) {
     },
   ];
   const metricsCols = [
-    { key: "tier", label: "Origin", render: (p) => (tierLabel(p.tier) ? html`<${Badge} size="sm" variant="outline">${tierLabel(p.tier)}</${Badge}>` : null) },
+    { key: "tier", label: "Origin", render: (p) => (tierLabel(p.tier, partnerWords) ? html`<${Badge} size="sm" variant="outline">${tierLabel(p.tier, partnerWords)}</${Badge}>` : null) },
     metricCol("latency_ms"),
     metricCol("rate_load"),
     metricCol("power_mw"),
@@ -451,7 +453,7 @@ function sumBy(lines, k) {
   return lines.reduce((a, l) => a + (isNum(l[k]) ? l[k] : 0), 0);
 }
 
-function compareRows(P, d) {
+function compareRows(P, d, partnerWords) {
   const units = d.metric_units || {};
   const groups = [];
   const add = (group, label, values, opts = {}) => {
@@ -461,7 +463,7 @@ function compareRows(P, d) {
   };
   add("Overview", "Feasible", P.map((p) => (p.feasible ? "Yes" : `No (${fmtInt((p.violations || []).length)})`)));
   add("Overview", "Rank", P.map((p) => (isNum(p.rank) ? fmtInt(p.rank) : "Not ranked")));
-  add("Overview", "Origin", P.map((p) => tierLabel(p.tier) || "–"));
+  if (partnerWords || P.some((p) => tierLabel(p.tier, false))) add("Overview", "Origin", P.map((p) => tierLabel(p.tier, partnerWords) || "–"));
   add("Overview", "Integration pattern", P.map((p) => patternLabel(p.pattern)));
   add("Overview", "Non-AI policy", P.map((p) => policyLabel(p.policy)));
   add("Overview", "Design space", P.map((p) => dimsText(p.dimensions) || "Nominal"));
@@ -520,6 +522,7 @@ function compareRows(P, d) {
 }
 
 export function Compare({ d, uc, scenario, sel, setSel, go }) {
+  const partnerWords = usePartnerWords();
   const [onlyDiff, setOnlyDiff] = useState(false);
   const s = usePoints(uc, sel.length >= 2 ? sel : [], scenario);
   if (sel.length < 2) {
@@ -537,7 +540,7 @@ export function Compare({ d, uc, scenario, sel, setSel, go }) {
   if (s.error) return html`<${ErrorPanel} title="The designs could not be compared" error=${s.error} onRetry=${s.reload} />`;
   const P = s.data;
   if (!P.length) return null;
-  const groups = compareRows(P, d);
+  const groups = compareRows(P, d, partnerWords);
   const total = groups.reduce((a, g) => a + g.rows.length, 0);
   const differing = groups.reduce((a, g) => a + g.rows.filter((r) => new Set(r.values).size > 1).length, 0);
   return html`<div class="stack gap-16">

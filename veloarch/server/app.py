@@ -1,6 +1,9 @@
-"""``create_app(settings)``: the VeloArch web application.
+"""``create_server(settings)``: the VeloArch web server; ``create_app(settings)``: one workspace of it.
 
-One ASGI app serves VeloArch's API (/api), AIrchitec's API (/airchitec/api, when the submodule is
+With workspaces (VELOARCH_SESSIONS=1) every visitor gets a private, temporary ``create_app`` of their own
+(:mod:`veloarch.server.sessions`); without, one ``create_app`` serves everyone from the data folder.
+
+One ``create_app`` serves VeloArch's API (/api), AIrchitec's API (/airchitec/api, when the submodule is
 installed) and the single-page UI (/ and /assets), behind the pure-ASGI security middlewares of
 :mod:`veloarch.server.security`. Run it in ONE process: jobs (VeloArch's and AIrchitec's) live in
 memory.
@@ -8,12 +11,13 @@ memory.
 from __future__ import annotations
 
 import importlib.metadata
+import importlib.util
 import logging
 import platform
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -27,6 +31,8 @@ from .airchitec_bridge import MOUNT_PATH, AirchitecBridge
 from .jobs import JobManager, WorkerRunner
 from .routes_studies import router as studies_router
 from .routes_velo import ServerContext, apply_profile, router
+from .sessions import Access, WorkspaceRouter, Workspaces, front_app
+from .sessions import router as session_router
 from .security import (BasicAuthMiddleware, BodyLimitMiddleware, CSRFMiddleware, ErrorShieldMiddleware,
                        PathGuardMiddleware, SecurityHeadersMiddleware, TrustedHostMiddleware, error_response,
                        internal_error_handler, plain_errors)
@@ -51,12 +57,33 @@ def worker_runner(workdir: Path) -> WorkerRunner:
     return run
 
 
+def create_server(settings: Optional[Settings] = None) -> Any:
+    """The ASGI app ``veloarch serve`` runs: private workspaces when ``settings.sessions``, else one shared one."""
+    settings = settings or Settings.from_env()
+    if not settings.sessions:
+        return create_app(settings)
+    _configure_logging()
+    workspaces = Workspaces(settings, lambda ws_settings, access: create_app(
+        ws_settings, access=access, shared_dir=workspaces.shared))
+    available = importlib.util.find_spec("airchitec") is not None
+    app: Any = PathGuardMiddleware(WorkspaceRouter(front_app(_add_web_ui, available), workspaces))
+    if settings.auth_enabled:
+        app = BasicAuthMiddleware(app, username=settings.auth_user, password=settings.auth_password)
+    app = ErrorShieldMiddleware(TrustedHostMiddleware(app, allowed_hosts=settings.allowed_hosts))
+    log.info("VeloArch %s: private workspaces under %s (deleted after %d idle minutes); %s", __version__,
+             workspaces.root, settings.session_idle_min,
+             "partner IPs in explorations" if settings.partner_ips else "partner IPs hidden")
+    return SecurityHeadersMiddleware(app, docs_paths=DOCS_PAGES if settings.api_docs else ())
+
+
 def create_app(settings: Optional[Settings] = None, *, runner: Optional[WorkerRunner] = None,
-               bridge: Optional[AirchitecBridge] = None) -> FastAPI:
-    """The VeloArch application for ``settings`` (default: ``Settings.from_env()``).
+               bridge: Optional[AirchitecBridge] = None, access: Optional[Access] = None,
+               shared_dir: Optional[Path] = None) -> FastAPI:
+    """The VeloArch application for ``settings`` (default: ``Settings.from_env()``): one workspace.
 
     ``runner`` replaces the worker processes and ``bridge`` the AIrchitec detection; tests use them, the
-    server never does.
+    server never does. ``access`` is the workspace's lock (default: locked as ``settings`` say);
+    ``shared_dir`` holds files all workspaces share (default: ``<data>/shared``).
     """
     settings = settings or Settings.from_env()
     _configure_logging()
@@ -66,7 +93,9 @@ def create_app(settings: Optional[Settings] = None, *, runner: Optional[WorkerRu
     if bridge is None:
         bridge = AirchitecBridge.create(scenarios_dir=store.airchitec_scenarios_dir,
                                         runs_dir=store.airchitec_runs_dir, tmp_dir=store.tmp_dir,
-                                        api_docs=settings.api_docs, airchitec_dir=settings.airchitec_dir)
+                                        api_docs=settings.api_docs, airchitec_dir=settings.airchitec_dir,
+                                        partner_ips=settings.partner_ips,
+                                        shared_dir=shared_dir or store.root / "shared")
     jobs = JobManager(runner=runner or worker_runner(store.tmp_dir), max_workers=settings.max_workers,
                       timeout=settings.analysis_timeout)
 
@@ -82,11 +111,12 @@ def create_app(settings: Optional[Settings] = None, *, runner: Optional[WorkerRu
                   swagger_ui_oauth2_redirect_url=f"{API_DOCS_URL}/oauth2-redirect" if docs else None,
                   redoc_url=None)
     app.state.veloarch = ServerContext(settings=settings, store=store, jobs=jobs, bridge=bridge,
-                                       versions=_versions())
+                                       versions=_versions(), access=access or Access.for_settings(settings))
     _add_error_handlers(app)
     app.include_router(router)
+    app.include_router(session_router)
     app.include_router(studies_router)
-    bridge.mount(app)
+    bridge.mount(app, settings.partner_ips)
     _add_web_ui(app)
     _add_security(app, settings)
     log.info("VeloArch %s: data in %s; AIrchitec %s", __version__, store.root,

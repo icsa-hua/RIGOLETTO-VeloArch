@@ -67,10 +67,12 @@ def _serve(args: argparse.Namespace) -> int:
 
     url_host = "127.0.0.1" if settings.host in ("0.0.0.0", "") else ("::1" if settings.host == "::" else settings.host)
     url = f"http://{f'[{url_host}]' if ':' in url_host else url_host}:{settings.port}/"
-    print(f"VeloArch {__version__}: {url}  (data folder {settings.data_dir})", flush=True)
-    if settings.host not in _LOOPBACK:
-        print("WARNING: VeloArch listens beyond this computer. Uploaded models run code: set VELOARCH_AUTH_USER and "
-              "VELOARCH_AUTH_PASSWORD, and list the names clients use in VELOARCH_ALLOWED_HOSTS.", file=sys.stderr)
+    where = "private temporary workspaces" if settings.sessions else f"data folder {settings.data_dir}"
+    print(f"VeloArch {__version__}: {url}  ({where})", flush=True)
+    if settings.host not in _LOOPBACK and not settings.lock_password:
+        print("WARNING: VeloArch listens beyond this computer without VELOARCH_LOCK_PASSWORD: partner IPs and "
+              "uploads of own model files stay locked for everyone. List the names clients use in "
+              "VELOARCH_ALLOWED_HOSTS.", file=sys.stderr)
     if args.open:
         _open_when_ready(url, url_host, settings.port)
     options: dict[str, Any] = {"host": settings.host, "port": settings.port, "workers": 1, "proxy_headers": True,
@@ -82,17 +84,17 @@ def _serve(args: argparse.Namespace) -> int:
         uvicorn.run("veloarch.cli:create_app_from_env", factory=True, reload=True,
                     reload_dirs=[str(Path(__file__).resolve().parent)], **options)
     else:
-        from .server.app import create_app
+        from .server.app import create_server
 
-        uvicorn.run(create_app(settings), **options)
+        uvicorn.run(create_server(settings), **options)
     return 0
 
 
 def create_app_from_env() -> Any:
     """App factory for ``serve --reload``: the settings come from the environment."""
-    from .server.app import create_app
+    from .server.app import create_server
 
-    return create_app(Settings.from_env())
+    return create_server(Settings.from_env())
 
 
 def _open_when_ready(url: str, host: str, port: int, wait_s: float = 30.0) -> None:

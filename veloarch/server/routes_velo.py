@@ -35,6 +35,7 @@ from veloarch.samples import SAMPLES, find_sample
 from .airchitec_bridge import BASE_SCENARIO, MOUNT_PATH, SCENARIO_RE, AirchitecBridge
 from .jobs import JobFailed, JobManager
 from .security import plain_errors
+from .sessions import Access, require_open
 from .store import Store
 from .tasks import (AnalysisPlan, HandoffPlan, analyse_model, file_entry, hand_over, handoff_readiness, json_safe,
                     manual_model_record)
@@ -59,7 +60,11 @@ class ServerContext:
     jobs: JobManager
     bridge: AirchitecBridge
     versions: dict                      # {"version", "commit", "python", "torch"}
+    access: Access = field(default_factory=lambda: Access(lock_enabled=False))
     handoff_lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+OWN_FILES_LOCKED = "Unlock to use your own model files (loading a PyTorch file runs its code). The sample models are open."
 
 
 def get_context(request: Request) -> ServerContext:
@@ -313,6 +318,7 @@ def get_settings() -> dict:
 
 @router.put("/settings", tags=["settings"], summary="Choose AIrchitec's exploration profile (full or test)")
 def put_settings(body: SettingsIn, ctx: Ctx) -> dict:
+    require_open(ctx.access, "Unlock to change the server settings.")
     with ctx.store.lock:
         saved = ctx.store.read_settings()
         saved["dse_profile"] = body.dse_profile
@@ -395,6 +401,7 @@ def _staged(ctx: ServerContext, upload_id: str) -> tuple[Path, Path]:
 
 @router.post("/uploads", status_code=201, tags=["models"], summary="Start a chunked upload of a large file")
 def start_upload(body: UploadStartIn, ctx: Ctx) -> dict:
+    require_open(ctx.access, OWN_FILES_LOCKED)
     if body.size > ctx.settings.max_upload_bytes:
         raise HTTPException(413, f"the file is larger than {ctx.settings.max_upload_mb} MB")
     upload_id = "u_" + os.urandom(10).hex()
@@ -407,6 +414,7 @@ def start_upload(body: UploadStartIn, ctx: Ctx) -> dict:
 
 @router.put("/uploads/{upload_id}", tags=["models"], summary="Append one chunk to a chunked upload")
 async def put_upload_chunk(upload_id: str, request: Request, ctx: Ctx, offset: int = 0) -> dict:
+    require_open(ctx.access, OWN_FILES_LOCKED)
     part, meta = _staged(ctx, upload_id)
     if not meta.is_file():
         raise HTTPException(404, "no such upload (it may have expired; start again)")
@@ -467,6 +475,7 @@ def upload_model(ctx: Ctx, weights: Optional[UploadFile] = File(None, descriptio
                  code_upload: Optional[str] = Form(None, description="id of a chunked upload of the class file"),
                  name: Optional[str] = Form(None), task_type: Optional[str] = Form(None),
                  input_shape: Optional[str] = Form(None, description='"1,3,224,224" or a JSON list')) -> dict:
+    require_open(ctx.access, OWN_FILES_LOCKED)
     s = ctx.settings
     weights_name = weights.filename if is_upload(weights) else staged_name(ctx, weights_upload)
     if not weights_name:
@@ -649,6 +658,8 @@ def _evaluate_models(ctx: ServerContext, body: EvaluateIn) -> dict:
 
 
 async def _legacy_evaluate(request: Request, ctx: ServerContext) -> JSONResponse:
+    if not ctx.access.open:                      # the 1.x form uploads model files
+        return JSONResponse({"error": OWN_FILES_LOCKED}, status_code=403)
     try:
         form = await request.form(max_files=2 * MAX_EVALUATE_ITEMS, max_fields=4 * MAX_EVALUATE_ITEMS)
     except HTTPException as err:                 # the upload limit (413) or a malformed form (400)

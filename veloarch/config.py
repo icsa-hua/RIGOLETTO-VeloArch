@@ -11,6 +11,12 @@ VELOARCH_HOST                  127.0.0.1                   address to bind
 VELOARCH_PORT                  5001                        port to bind
 VELOARCH_DATA_DIR              <repo>/var                  runtime data (models, hand-overs, AIrchitec scenarios)
 VELOARCH_AUTH_USER/_PASSWORD   (unset)                     both set: HTTP Basic auth on every route but health
+VELOARCH_LOCK_PASSWORD         (unset)                     unlocks the locked parts (partner IPs, own model files)
+VELOARCH_PARTNER_IPS           0                           1: partner IP cards take part in explorations again
+VELOARCH_SESSIONS              1                           1: every visitor works in a fresh, private, temporary
+                                                           workspace; 0: one shared workspace in the data folder
+VELOARCH_SESSION_IDLE_MIN      30                          minutes without a request before a workspace is deleted
+VELOARCH_MAX_SESSIONS          12                          workspaces at the same time (the oldest idle one goes)
 VELOARCH_ALLOWED_HOSTS         localhost,127.0.0.1,::1     accepted Host headers; "*" turns the check off
 VELOARCH_MAX_UPLOAD_MB         1024                        request body limit
 VELOARCH_ANALYSIS_TIMEOUT      300                         seconds per worker task (load, analysis, export)
@@ -59,6 +65,11 @@ ENV_VARS = {
     "allow_code_upload": "VELOARCH_ALLOW_CODE_UPLOAD",
     "api_docs": "VELOARCH_API_DOCS",
     "work_dir": "VELOARCH_WORK_DIR",
+    "lock_password": "VELOARCH_LOCK_PASSWORD",
+    "partner_ips": "VELOARCH_PARTNER_IPS",
+    "sessions": "VELOARCH_SESSIONS",
+    "session_idle_min": "VELOARCH_SESSION_IDLE_MIN",
+    "max_sessions": "VELOARCH_MAX_SESSIONS",
 }
 
 
@@ -81,6 +92,11 @@ class Settings:
     repo_root: Path = REPO_ROOT
     airchitec_dir: Path = REPO_ROOT / "external" / "airchitec"
     work_dir: Path | None = None                   # scratch space for worker tasks and uploads; default <data>/tmp
+    lock_password: str | None = field(default=None, repr=False)
+    partner_ips: bool = False
+    sessions: bool = False                         # Settings() keeps one workspace (tests); from_env turns it on
+    session_idle_min: int = 30
+    max_sessions: int = 12
 
     def __post_init__(self) -> None:
         set_ = object.__setattr__
@@ -103,6 +119,11 @@ class Settings:
         set_(self, "repo_root", _path(self.repo_root, "repo_root"))
         set_(self, "airchitec_dir", _path(self.airchitec_dir, "airchitec_dir"))
         set_(self, "work_dir", _path(self.work_dir, "work_dir") if self.work_dir else None)
+        set_(self, "lock_password", self.lock_password or None)
+        set_(self, "partner_ips", _flag(self.partner_ips, "partner_ips"))
+        set_(self, "sessions", _flag(self.sessions, "sessions"))
+        set_(self, "session_idle_min", _integer(self.session_idle_min, "session_idle_min", 1))
+        set_(self, "max_sessions", _integer(self.max_sessions, "max_sessions", 1))
 
     @classmethod
     def from_env(cls, **overrides: Any) -> Settings:
@@ -116,12 +137,23 @@ class Settings:
         repo_root = Path(values.get("repo_root", REPO_ROOT))
         values.setdefault("data_dir", repo_root / "var")
         values.setdefault("airchitec_dir", repo_root / "external" / "airchitec")
+        values.setdefault("sessions", True)
         return cls(**values)
 
     @property
     def auth_enabled(self) -> bool:
         """True when HTTP Basic authentication is on (user and password both set)."""
         return bool(self.auth_user and self.auth_password)
+
+    @property
+    def local_only(self) -> bool:
+        """True when the server answers only loopback host names (a single user on their own machine)."""
+        return all(h in DEFAULT_ALLOWED_HOSTS for h in self.allowed_hosts)
+
+    @property
+    def lock_enabled(self) -> bool:
+        """True when some parts are locked: always on a reachable server, on a local one only with a password."""
+        return bool(self.lock_password) or not self.local_only
 
     @property
     def max_upload_bytes(self) -> int:

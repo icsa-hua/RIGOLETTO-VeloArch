@@ -1,8 +1,9 @@
-// Library › IP cards: the processing elements the exploration engine builds architectures from (partner IPs, generic
-// templates, host cores), each value with its source; one card's values with inline numeric edits in the study data,
-// its request sheet, and add / duplicate / adjust / remove. Routes: #/library/cards and #/library/cards/<id>.
+// Library › IP cards: the processing elements the exploration engine builds architectures from (generic templates,
+// host cores), each value with its source; one card's values with inline numeric edits in the study data, its request
+// sheet, and add / duplicate / adjust / remove. Routes: #/library/cards and #/library/cards/<id>.
 import { html, useMemo, useState } from "../../lib/preact.js";
 import { air, airUrl, downloadBlob, useApi, withScenario } from "../../lib/api.js";
+import { useSession } from "../../lib/session.js";
 import { DASH, fmtInt, fmtNum, fmtPct, isNum, plural } from "../../lib/format.js";
 import { navigate } from "../../lib/router.js";
 import { OriginBadge, ProvBadge, SOURCES, TrustChip, useAirData } from "../../lib/airchitec.js";
@@ -175,6 +176,8 @@ const FAMILIES = [
 
 function CardList() {
   const scope = useScope();
+  // without partner IP in the explorations, partner-type cards are the visitor's own
+  const ownWords = useSession().partner_ips_in_explorations === false;
   const guard = useGuard();
   const { data, error, loading, reload } = useAirData("/api/cards");
   const [query, setQuery] = useState("");
@@ -233,7 +236,7 @@ function CardList() {
       render: (c) => html`<span data-tip=${FAMILY_LABEL[c.family] || c.family}>${classLabel(c.class)}</span>`,
     },
     { key: "card_type", label: "Type", nowrap: true, sortable: true, render: (c) => cardTypeLabel(c.card_type) },
-    { key: "partner", label: "Partner", muted: true, sortable: true },
+    { key: "partner", label: ownWords ? "Organisation" : "Partner", muted: true, sortable: true },
     { key: "sources", label: "Values by source", render: (c) => html`<${ProvMix} sources=${c.sources} />` },
     {
       key: "weak",
@@ -259,6 +262,8 @@ function CardList() {
   const calibrated = cards.filter((c) => c.calibrated).length;
   const partner = cards.filter((c) => c.card_type === "partner").length;
   const filtered = shown.length !== cards.length;
+  // partner cards exist only when a visitor makes one: their filter and column only then
+  const listColumns = partner ? columns : columns.filter((c) => c.key !== "partner" && c.key !== "card_type");
 
   return html`<${PageHeader}
       title="IP cards"
@@ -274,11 +279,13 @@ function CardList() {
             <div class="stat-grid dd-stats-4 mb-24">
               <${Stat} label="IP cards" value=${fmtInt(cards.length)} icon="package" />
               <${Stat} label="AI and numeric" value=${fmtInt(ai)} icon="cpu" title=${`${fmtInt(cards.length - ai)} function units`} />
-              <${Stat} label="Partner IPs" value=${fmtInt(partner)} icon="handshake" title=${`${fmtInt(cards.length - partner)} generic templates`} />
+              ${partner
+                ? html`<${Stat} label=${ownWords ? "Your IP" : "Partner IPs"} value=${fmtInt(partner)} icon="handshake" title=${`${fmtInt(cards.length - partner)} generic templates`} />`
+                : html`<${Stat} label="Function units" value=${fmtInt(cards.length - ai)} icon="shield" />`}
               <${Stat} label="Calibrated" value=${fmtInt(calibrated)} icon="gauge" title="Corrected with measurements" />
             </div>
             <${Toolbar}>
-              <${SearchInput} value=${query} onChange=${setQuery} placeholder="Search name, id or partner" ariaLabel="Search IP cards" class="dd-search" />
+              <${SearchInput} value=${query} onChange=${setQuery} placeholder=${partner && !ownWords ? "Search name, id or partner" : "Search name or id"} ariaLabel="Search IP cards" class="dd-search" />
               <${Segmented} size="sm" value=${family} onChange=${(v) => { setFamily(v); setCls(""); }} options=${FAMILIES} ariaLabel="Family" />
               <${Select}
                 size="sm"
@@ -288,20 +295,22 @@ function CardList() {
                 options=${[{ value: "", label: "All classes" }, ...classes.map((c) => ({ value: c, label: classLabel(c) }))]}
                 onChange=${setCls}
               />
-              <${Select}
-                size="sm"
-                class="dd-filter"
-                value=${type}
-                aria-label="Type"
-                options=${[{ value: "", label: "All types" }, { value: "partner", label: "Partner IPs" }, { value: "generic", label: "Generic templates" }]}
-                onChange=${setType}
-              />
+              ${partner
+                ? html`<${Select}
+                    size="sm"
+                    class="dd-filter"
+                    value=${type}
+                    aria-label="Type"
+                    options=${[{ value: "", label: "All types" }, { value: "partner", label: ownWords ? "Your IP" : "Partner IPs" }, { value: "generic", label: "Generic templates" }]}
+                    onChange=${setType}
+                  />`
+                : null}
               <span class="dd-count">${filtered ? `${fmtInt(shown.length)} of ${fmtInt(cards.length)}` : plural(cards.length, "card")}</span>
-              <${ColumnsMenu} columns=${columns} shown=${shownCols} onChange=${setShownCols} fixed=${["name"]} />
+              <${ColumnsMenu} columns=${listColumns} shown=${shownCols} onChange=${setShownCols} fixed=${["name"]} />
             </${Toolbar}>
             <${Loading} loading=${loading}>
               <${Table}
-                columns=${visibleColumns(columns, shownCols, ["name"])}
+                columns=${visibleColumns(listColumns, shownCols, ["name"])}
                 rows=${shown}
                 rowKey="id"
                 defaultSort=${{ key: "name", dir: "asc" }}

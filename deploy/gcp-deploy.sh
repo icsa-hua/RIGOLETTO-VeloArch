@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Deploy (or update) VeloArch on Google Cloud Run: a public link protected by the app's own login (one shared
-# user name and password, HTTP Basic). The password is set once (setup step 6 at the bottom) and kept on every deploy.
+# Deploy (or update) VeloArch on Google Cloud Run: a public link, open to everyone. Every visitor works in a private,
+# temporary workspace that is deleted after 30 idle minutes (nothing is stored). No password: uploads of own model
+# files (they run code) and server settings are not offered; partner IPs are not in the app at all.
 #
 #   ./deploy/gcp-deploy.sh            build the image on Cloud Build and deploy it
 #   ./deploy/gcp-deploy.sh --no-build redeploy the last image (e.g. after changing settings below)
 #
-# Layout: one Cloud Run service (max 1 instance, scales to zero), data in a private Cloud Storage bucket mounted at
-# /data, image in a private Artifact Registry repository (it contains the confidential AIrchitec engine).
+# Layout: one Cloud Run service (max 1 instance: the workspaces live in its memory; scales to zero, which deletes them),
+# image in a private Artifact Registry repository (it contains the confidential AIrchitec engine).
 set -euo pipefail
 
 PROJECT="${PROJECT:-rigoletto-veloarch}"
 REGION="${REGION:-europe-west1}"
 SERVICE="${SERVICE:-veloarch}"
-BUCKET="${BUCKET:-rigoletto-veloarch-data}"
 RUNTIME_SA="veloarch-run@${PROJECT}.iam.gserviceaccount.com"
 TAG="${TAG:-$(git rev-parse --short HEAD)}"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/veloarch/veloarch:${TAG}"
@@ -28,16 +28,17 @@ fi
 gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
   --service-account "$RUNTIME_SA" --port 5001 --cpu 2 --memory 8Gi --no-cpu-throttling --cpu-boost \
   --min-instances 0 --max-instances 1 --concurrency 80 --timeout 3600 --execution-environment gen2 \
-  --add-volume "name=data,type=cloud-storage,bucket=${BUCKET},mount-options=uid=10001;gid=10001;file-mode=644;dir-mode=755" \
-  --add-volume-mount volume=data,mount-path=/data \
-  --update-env-vars "^@^VELOARCH_DATA_DIR=/data@VELOARCH_WORK_DIR=/tmp/veloarch@VELOARCH_ALLOWED_HOSTS=*.run.app@FORWARDED_ALLOW_IPS=*@AIRCHITEC_DSE_PROFILE=test" \
+  --clear-volumes --clear-volume-mounts --session-affinity \
+  --remove-env-vars VELOARCH_AUTH_USER,VELOARCH_AUTH_PASSWORD,VELOARCH_WORK_DIR,VELOARCH_LOCK_PASSWORD \
+  --update-env-vars "^@^VELOARCH_DATA_DIR=/data@VELOARCH_SESSIONS=1@VELOARCH_ALLOWED_HOSTS=*.run.app@FORWARDED_ALLOW_IPS=*@AIRCHITEC_DSE_PROFILE=test" \
   --no-iap
 
 gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format 'value(status.url)'
 
 # ---------------------------------------------------------------------------------------------------------------
 # One-time setup (done for rigoletto-veloarch). Steps 1-4 and 6 need the Editor role; step 5 needs an admin
-# (roles/run.admin or Owner) because it changes who may call the service.
+# (roles/run.admin or Owner) because it changes who may call the service. The bucket of step 3 held the data of
+# VeloArch 2.0.0 (one shared workspace); 2.1 stores nothing and no longer mounts it.
 # 1. gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
 #      iam.googleapis.com cloudresourcemanager.googleapis.com
 # 2. gcloud artifacts repositories create veloarch --repository-format=docker --location=europe-west1
@@ -46,8 +47,9 @@ gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" 
 # 4. gcloud iam service-accounts create veloarch-run
 #    gcloud storage buckets add-iam-policy-binding gs://rigoletto-veloarch-data \
 #      --member=serviceAccount:veloarch-run@rigoletto-veloarch.iam.gserviceaccount.com --role=roles/storage.objectUser
-# 5. Make the link reachable without a Google account (the app's login still protects it):
+# 5. Make the link reachable without a Google account (the locked parts stay locked):
 #      gcloud run services update veloarch --region=europe-west1 --no-invoker-iam-check
-# 6. The shared login (change the password the same way; everyone then uses the new one):
+# 6. Optional, not used: an unlock password for own model files and settings (then drop it from --remove-env-vars):
 #      gcloud run services update veloarch --region=europe-west1 \
-#        --update-env-vars VELOARCH_AUTH_USER=rigoletto,VELOARCH_AUTH_PASSWORD=<a long random password>
+#        --update-env-vars VELOARCH_LOCK_PASSWORD=<a long random password>
+#    VELOARCH_PARTNER_IPS=1 puts the partner IP cards back into the explorations.

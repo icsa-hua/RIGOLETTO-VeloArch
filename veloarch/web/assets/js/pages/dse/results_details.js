@@ -53,6 +53,7 @@ import {
   dimsText,
   fnLabel,
   paramLabel,
+  usePartnerWords,
   useWorkloadNames,
 } from "./results_common.js";
 import { air, useApi } from "../../lib/api.js";
@@ -78,9 +79,10 @@ export function PointChooser({ d, uc, scenario, id, onPick, label = "Design" }) 
 
 function PointHeader({ p, d, wl }) {
   const violations = p.violations || [];
+  const tier = tierLabel(p.tier, usePartnerWords());
   return html`<div class="xr-point-head">
     <div class="xr-point-titles">
-      <div class="xr-eyebrow">Rank ${isNum(p.rank) ? fmtInt(p.rank) : "–"}${tierLabel(p.tier) ? ` · ${tierLabel(p.tier)}` : ""}</div>
+      <div class="xr-eyebrow">Rank ${isNum(p.rank) ? fmtInt(p.rank) : "–"}${tier ? ` · ${tier}` : ""}</div>
       <h2 class="xr-point-title" data-tip=${p.id}>${p.name || p.id}</h2>
       ${p.variant ? html`<div class="xr-hero-variant">${p.variant}</div>` : null}
     </div>
@@ -117,7 +119,10 @@ function roleText(role, wl) {
 }
 
 export function PartnerIPs({ p, wl, bare }) {
+  const partnerWords = usePartnerWords();
   const rows = p.partner_ips || [];
+  // without partner IP in the explorations the only IP listed here is the visitor's own: shown only when used
+  if (!partnerWords && !rows.length && !bare) return null;
   const columns = [
     {
       key: "ip",
@@ -153,7 +158,7 @@ export function PartnerIPs({ p, wl, bare }) {
   ];
   const host = p.host_candidates;
   const cited = host ? [...(host.cited || []), ...(host.candidates || [])] : [];
-  const body = html`<${Table} columns=${columns} rows=${rows} rowKey="instance_id" empty="This design uses no partner IP." ariaLabel="Partner IP of the design" class="xr-wide" />
+  const body = html`<${Table} columns=${columns} rows=${rows} rowKey="instance_id" empty=${partnerWords ? "This design uses no partner IP." : "None."} ariaLabel=${partnerWords ? "Partner IP of the design" : "Your IP in the design"} class="xr-wide" />
     ${host || (p.platform_notes || []).length
       ? html`<div class="xr-notes">
           ${host
@@ -166,7 +171,7 @@ export function PartnerIPs({ p, wl, bare }) {
         </div>`
       : null}`;
   if (bare) return body;
-  return html`<${Details} summary="Partner IP" meta=${rows.length ? `${rows.length}` : "None"}>${body}</${Details}>`;
+  return html`<${Details} summary=${partnerWords ? "Partner IP" : "Your IP"} meta=${rows.length ? `${rows.length}` : "None"}>${body}</${Details}>`;
 }
 
 function OperatingPoints({ p }) {

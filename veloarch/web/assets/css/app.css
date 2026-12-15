@@ -1074,6 +1074,15 @@ kbd, .kbd {
 .job-row-meta > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jobs-pop-foot { padding: 8px 12px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-3); background: var(--bg-subtle); }
 
+/* ------------------------------------------------------------------------------------------------ session, lock */
+.locked-block {
+  display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px 8px 14px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-card); background: var(--bg-subtle);
+}
+.locked-block-icon { flex: none; color: var(--text-3); }
+.locked-block-title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; color: var(--text-2); }
+.session-note { margin-top: 24px; font-size: 12px; color: var(--text-4); }
+
 /* ------------------------------------------------------------------------------------------------ AIrchitec helpers */
 .prov {
   display: inline-grid; place-items: center; flex: none;

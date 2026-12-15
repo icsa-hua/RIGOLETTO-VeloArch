@@ -38,6 +38,7 @@ import { html, useEffect, useMemo, useState } from "../../lib/preact.js";
 import { air, errorMessage, useApi, withScenario } from "../../lib/api.js";
 import { DASH, fmtInt, fmtNum, fmtPct, fmtSI, fmtTime, isNum } from "../../lib/format.js";
 import { useScenario } from "../../lib/store.js";
+import { useSession } from "../../lib/session.js";
 import { AirDiagram, named, plain, pointName } from "../../lib/airchitec.js";
 import { Icon, Progress, cx, icon, useMediaQuery } from "../../lib/components.js";
 
@@ -166,7 +167,9 @@ const STAGE = { nominal: "Nominal space", screen: "Screening", sample: "Sampling
 export const stageLabel = (v) => (v ? STAGE[v] || humanize(v) : DASH);
 
 const TIER = { partner: "Partner IP", reference: "Reference" };
-export const tierLabel = (t) => (t ? TIER[t] || humanize(t) : null);
+// partnerWords false (see usePartnerWords): the only partner-type cards are the visitor's own, "reference" says nothing
+export const tierLabel = (t, partnerWords = true) =>
+  !t ? null : partnerWords ? TIER[t] || humanize(t) : t === "partner" ? "Your IP" : null;
 
 export const dimLabel = (k) => humanize(k);
 export const dimsText = (dims) =>
@@ -239,6 +242,26 @@ export const toggleSel = (sel, id) => (sel.includes(id) ? sel.filter((x) => x !=
 
 // ------------------------------------------------------------------------------------------------ data
 const cache = new Map();
+
+/**
+ * The functions no card in the library provides, from a design's notes ("needs an IP: hsm (hsm); no card …"): the
+ * human names in the parentheses, deduplicated.
+ */
+export function openNeeds(notes) {
+  const out = [];
+  for (const n of Array.isArray(notes) ? notes : []) {
+    const m = /^needs an IP:\s*([^(;]*?)\s*(?:\(([^)]+)\))?\s*(?:;|$)/i.exec(String(n));
+    const name = m && (m[2] || humanize(m[1].split("/").pop()));
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+/** Without partner IP in the explorations, the engine's sentences about partner IP, its portfolio and reference designs say nothing. */
+export const PARTNER_SENTENCE = /partner (?:IP|card)|project IP|reference design/i;
+
+/** Partner-IP wording (portfolio gaps, reference tier, "best with partner IP") only when the server explores partner IP. */
+export const usePartnerWords = () => useSession().partner_ips_in_explorations !== false;
 
 export function cached(key, fn, ttlMs = 30000) {
   const hit = cache.get(key);

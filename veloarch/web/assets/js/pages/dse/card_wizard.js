@@ -1,12 +1,16 @@
 // Library › IP cards › New / Edit: add an IP card by hand (an AI or numeric accelerator, or a function unit), adjust a
 // card in the study data, or start from a copy. The wizard collects inputs; the exploration engine validates the draft,
 // stamps its sources and says what its cost models will do with the card (the Check step). A card the models cannot
-// use is not saved. Routes: #/library/cards/new[?mode=copy&from=<id>] and #/library/cards/<id>/edit.
+// use is not saved. Routes: #/library/cards/new[?mode=copy&from=<id>] and #/library/cards/<id>/edit, and inside a
+// study (step 4's "Your IP") #/study/<id>/ip/new and #/study/<id>/ip/<card>/edit: there the wizard speaks of
+// "Your IP", hides the card type (a new card is the visitor's own: type partner, with their organisation) and returns
+// to the Exploration step after saving or cancelling.
 import { html, useEffect, useMemo, useState } from "../../lib/preact.js";
 import { air, downloadBlob, withScenario } from "../../lib/api.js";
 import { DASH, fmtNum, fmtPct, isNum, plural } from "../../lib/format.js";
 import { navigate } from "../../lib/router.js";
 import { useApp } from "../../lib/store.js";
+import { useSession } from "../../lib/session.js";
 import {
   Button,
   Callout,
@@ -173,7 +177,8 @@ function freshCard(vocab) {
     id: "",
     name: "",
     description: "",
-    card_type: "generic",
+    card_type: "partner",
+    partner: null,
     family: "ai_numeric",
     pe_class: classes.includes("vector_unit") ? "vector_unit" : classes[0],
     interfaces: { ...S0(), value: [] },
@@ -190,14 +195,20 @@ function freshCard(vocab) {
 const emptyFunction = (vocab) => ({ function: (vocab.functions[0] || {}).id || "", category: (vocab.functions[0] || {}).category || "" });
 
 // ------------------------------------------------------------------------------------------------ page
-export default function CardWizardPage({ params, query }) {
-  const editId = params && params.id ? params.id : null;
+export default function CardWizardPage({ params, query, route }) {
+  const inStudy = !!(route && route.step);
+  const editId = inStudy ? params.card || null : params && params.id ? params.id : null;
   const from = !editId && query.get("mode") === "copy" ? query.get("from") : null;
   const mode = editId ? "replace" : from ? "copy" : "create";
-  return html`<${Wizard} key=${`${mode}:${editId || from || ""}`} mode=${mode} editId=${editId} from=${from} />`;
+  const back = inStudy ? `/study/${encodeURIComponent(params.id)}/explore` : null;
+  return html`<${Wizard} key=${`${mode}:${editId || from || ""}`} mode=${mode} editId=${editId} from=${from} back=${back} />`;
 }
 
-function Header({ mode, srcId, scope, name }) {
+function Header({ mode, srcId, scope, name, back }) {
+  if (back) {
+    const title = mode === "replace" ? `Edit ${name || srcId}` : "Your IP";
+    return html`<${PageHeader} title=${title} breadcrumb=${[{ label: "Exploration", href: `#${back}` }, { label: "Your IP" }]} />`;
+  }
   const title = mode === "replace" ? `Edit ${name || srcId}` : mode === "copy" ? `Copy of ${name || srcId}` : "New IP card";
   const crumbs = [{ label: "IP cards", href: LIB.cards() }];
   if (mode === "replace") crumbs.push({ label: name || srcId, href: LIB.card(srcId) }, { label: "Edit" });
@@ -208,7 +219,7 @@ function Header({ mode, srcId, scope, name }) {
   />`;
 }
 
-function Wizard({ mode, editId, from }) {
+function Wizard({ mode, editId, from, back }) {
   const scope = useScope();
   const { info } = useApp();
   const schemaVersion = info && info.airchitec ? info.airchitec.schema_version : null;
@@ -220,7 +231,7 @@ function Wizard({ mode, editId, from }) {
   const [draft, setDraft, clearDraft, restored, replaceDraft] = useDraft(draftKey, null);
   const [source, setSource] = useState({ card: null, error: null, attempt: 0 });
   const [step, setStep] = useState("identity");
-  const [open, setOpen] = useState({});
+  const [open, setOpen] = useState({ "B:0": true }); // the first buffer open: its size is required
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [staleHidden, setStaleHidden] = useState(false);
@@ -336,7 +347,7 @@ function Wizard({ mode, editId, from }) {
     });
   };
 
-  const cancel = () => navigate(mode === "replace" ? LIB.card(editId) : LIB.cards());
+  const cancel = () => navigate(back || (mode === "replace" ? LIB.card(editId) : LIB.cards()));
   const discard = () => {
     clearDraft();
     replaceDraft(null);
@@ -350,8 +361,8 @@ function Wizard({ mode, editId, from }) {
       const r = await write("/docs", { document, mode, copied_from: from || null }, { reason: WHY.card });
       if (r === null) return;
       clearDraft();
-      toast.success(mode === "replace" ? `“${cardName}” saved.` : `“${cardName}” added to the study data.`);
-      navigate(LIB.card(r.document.id));
+      toast.success(mode === "replace" ? `“${cardName}” saved.` : back ? `“${cardName}” added.` : `“${cardName}” added to the study data.`);
+      navigate(back || LIB.card(r.document.id));
     } catch (err) {
       setSaveError(err);
     } finally {
@@ -376,7 +387,7 @@ function Wizard({ mode, editId, from }) {
   </${LiveCheck}>`;
 
   const props = { doc, set, setIn, vocab, open, toggle, model, sources: USER_SOURCES };
-  return html`<${Header} mode=${mode} srcId=${srcId} scope=${scope} name=${source.card ? source.card.name : null} />
+  return html`<${Header} mode=${mode} srcId=${srcId} scope=${scope} name=${source.card ? source.card.name : null} back=${back} />
     ${saveError
       ? html`<${Callout} kind="error" class="mb-16" title="The card was not saved">${errorText(saveError)}</${Callout}>`
       : restored && mode !== "create" && !staleHidden
@@ -399,7 +410,7 @@ function Wizard({ mode, editId, from }) {
       footer=${footer}
       status=${html`<${FootStatus} res=${res} busy=${live.busy} onShow=${scrollToLive} />`}
     >
-      ${current.id === "identity" ? html`<${IdentityStep} ...${props} mode=${mode} setDraft=${setDraft} setFamily=${setFamily} />` : null}
+      ${current.id === "identity" ? html`<${IdentityStep} ...${props} mode=${mode} own=${!!back} setDraft=${setDraft} setFamily=${setFamily} />` : null}
       ${current.id === "compute" ? html`<${ComputeStep} ...${props} />` : null}
       ${current.id === "functions" ? html`<${FunctionsStep} ...${props} />` : null}
       ${current.id === "cost" ? html`<${CostStep} ...${props} />` : null}
@@ -424,7 +435,8 @@ function Wizard({ mode, editId, from }) {
 }
 
 // ------------------------------------------------------------------------------------------------ step 1
-function IdentityStep({ doc, set, setDraft, setFamily, vocab, mode, sources, model }) {
+function IdentityStep({ doc, set, setDraft, setFamily, vocab, mode, own, sources, model }) {
+  const partnerWords = useSession().partner_ips_in_explorations !== false;
   const idErr = doc.id ? idProblem(doc.id.trim(), "id") : null;
   const slug = (s) => (s || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   const patterns = (doc.integration && doc.integration.value) || [];
@@ -440,18 +452,22 @@ function IdentityStep({ doc, set, setDraft, setFamily, vocab, mode, sources, mod
               setDraft((d) => ({ ...d, doc: { ...d.doc, name: v, id: mode === "create" && !d.idEdited ? (slug(v) ? `USR_${slug(v)}` : "") : d.doc.id } }))}
           />
         </${Field}>
-        <${Field} label="Type">
-          <${Segmented}
-            value=${doc.card_type}
-            onChange=${(t) => set({ card_type: t, partner: t === "partner" ? doc.partner || null : undefined })}
-            options=${[{ value: "generic", label: "Generic template" }, { value: "partner", label: "Partner IP" }]}
-            ariaLabel="Type"
-          />
-        </${Field}>
+        ${doc.card_type === "partner"
+          ? html`<${FactField} label=${partnerWords ? "Partner" : "Your organisation"} required f=${doc.partner || null} placeholder="e.g. ACME" sources=${sources} onChange=${(f) => set({ partner: f })} />`
+          : null}
       </div>
-      ${doc.card_type === "partner"
-        ? html`<div class="wz-grid-2"><${FactField} label="Partner" required f=${doc.partner || null} placeholder="Organisation that owns the IP" sources=${sources} onChange=${(f) => set({ partner: f })} /></div>`
-        : null}
+      ${own && doc.card_type === "partner"
+        ? null
+        : html`<div class="wz-grid-2">
+            <${Field} label="Type">
+              <${Segmented}
+                value=${doc.card_type}
+                onChange=${(t) => set({ card_type: t, partner: t === "partner" ? doc.partner || null : undefined })}
+                options=${[{ value: "partner", label: partnerWords ? "Partner IP" : "Your IP" }, { value: "generic", label: "Generic template" }]}
+                ariaLabel="Type"
+              />
+            </${Field}>
+          </div>`}
     </${WzSection}>
     <${WzSection} title="What does it do?">
       <div class="wz-tiles" role="group" aria-label="Family">
@@ -534,6 +550,20 @@ function ComputeStep({ doc, set, setIn, vocab, sources, model, open, toggle }) {
     toggle(`B:${buffers.length}`, true);
   };
   const sizes = doc.size_options && doc.size_options.pe_count;
+  // processing elements first (enough for every model); rows, lanes, vector length… under "More structure"
+  const structFields = vocab.fields.structure || [];
+  const structField = (f) => html`<${QField}
+    key=${f.name}
+    label=${STRUCT_WORDS[f.name] || cap(word(f.name))}
+    hint=${f.help && f.name !== "pe_count" ? helpText(f.help) : null}
+    required=${req && f.name === "pe_count" && (NEEDS_PE_COUNT.has(doc.pe_class) || !Object.values(compute.structure || {}).some((q) => q && isNum(q.value)))}
+    q=${(compute.structure || {})[f.name] || null}
+    units=${f.units || ["1"]}
+    integer
+    min=${1}
+    sources=${sources}
+    onChange=${(q) => setCompute({ structure: { ...(compute.structure || {}), [f.name]: q } })}
+  />`;
   const more = (vocab.fields.compute || []).filter((f) => f.name !== "frequency" && !UNUSED.test(f.help || ""));
   return html`
     <${WzSection}
@@ -561,22 +591,10 @@ function ComputeStep({ doc, set, setIn, vocab, sources, model, open, toggle }) {
       ${!precs.length ? html`<p class="dd-note">Tick the precisions first.</p>` : null}
     </${WzSection}>
     <${WzSection} title="Structure" description="A systolic array needs rows and columns, or a number of processing elements.">
-      <div class="wz-grid-4">
-        ${(vocab.fields.structure || []).map(
-          (f) => html`<${QField}
-            key=${f.name}
-            label=${STRUCT_WORDS[f.name] || cap(word(f.name))}
-            hint=${f.help && f.name !== "pe_count" ? helpText(f.help) : null}
-            required=${req && NEEDS_PE_COUNT.has(doc.pe_class) && f.name === "pe_count"}
-            q=${(compute.structure || {})[f.name] || null}
-            units=${f.units || ["1"]}
-            integer
-            min=${1}
-            sources=${sources}
-            onChange=${(q) => setCompute({ structure: { ...(compute.structure || {}), [f.name]: q } })}
-          />`,
-        )}
-      </div>
+      <div class="wz-grid-3">${structFields.filter((f) => f.name === "pe_count").map(structField)}</div>
+      <${Advanced} summary="More structure" open=${structFields.some((f) => f.name !== "pe_count" && (compute.structure || {})[f.name])}>
+        <div class="wz-grid-3">${structFields.filter((f) => f.name !== "pe_count").map(structField)}</div>
+      </${Advanced}>
       <${Advanced} summary="Size options">
       <div class="wz-grid-2">
         <${Field} label=${tipLabel("Sizes it can be built with", "Numbers of processing elements, comma-separated, e.g. 128, 256, 512. The exploration can vary them.")}>

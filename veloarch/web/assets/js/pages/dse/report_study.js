@@ -34,8 +34,12 @@ import {
   profileName,
   readable,
   sentences,
+  openNeeds,
+  PARTNER_SENTENCE,
   tierLabel,
+  usePartnerWords,
 } from "./results_common.js";
+import { classLabel } from "./data_common.js";
 
 export const REPORT_SECTIONS = [
   { id: "summary", label: "Summary", group: "study" },
@@ -47,6 +51,7 @@ export const REPORT_SECTIONS = [
   { id: "exploration", label: "Exploration", group: "engine" },
   { id: "recommendation", label: "Recommendation", group: "engine" },
   { id: "alternatives", label: "Alternatives", group: "engine" },
+  { id: "yourip", label: "With your IP", group: "engine", own: true },
   { id: "profile", label: "Engine: use-case profile", group: "engine", engine: true },
   { id: "dse", label: "Engine: exploration results", group: "engine", engine: true },
   { id: "fit", label: "Engine: fit across use cases", group: "engine", engine: true, slow: true },
@@ -417,6 +422,7 @@ function decidedText(list) {
 const SOURCES = ["measured", "calibrated", "partner", "document", "estimate", "assumption"];
 
 export function RecommendationPart({ study, summary, point, defaults }) {
+  const partnerWords = usePartnerWords();
   const recs = (summary && summary.recommendations) || [];
   const rec = recs[0];
   if (!summary || !rec) {
@@ -428,7 +434,7 @@ export function RecommendationPart({ study, summary, point, defaults }) {
   const units = summary.metric_units || {};
   const p = point;
   const m = (p && p.metrics) || ((summary.top || []).find((t) => t.id === rec.point_id) || {}).metrics || {};
-  const why = sentences(readable(rec.explanation, names));
+  const why = sentences(readable(rec.explanation, names)).filter((t) => partnerWords || !PARTNER_SENTENCE.test(t));
   const change = (rec.what_would_change || []).map((w) => readable(String(w), names));
   const job = modelJob(p, study.workload_id || (study.attach || {}).workload_id);
   const s = summary.sensitivity;
@@ -437,13 +443,14 @@ export function RecommendationPart({ study, summary, point, defaults }) {
   const metricKeys = ["latency_ms", "latency_ratio", "rate_load", "throughput_margin", "power_mw", "power_leakage_mw", "power_work_mw", "power_clock_mw", "area_mm2", "interconnect_load", "host_core_load", "interference", "score"];
   return html`<${Part} id="recommendation" kicker="Results" title="Recommendation">
     ${p && !p.feasible ? html`<p><strong>No design meets every requirement.</strong> The design below is the best one found; the violations are listed.</p>` : null}
+    ${p && openNeeds(p.notes).length ? html`<p><strong>Needs an IP for:</strong> ${openNeeds(p.notes).join(", ")}. No IP in this library provides these.</p>` : null}
     <${Props}
       items=${[
         [p && !p.feasible ? "Best design found" : "Recommended architecture", p ? p.name : pointName(names[rec.point_id], rec.point_id)],
         p && p.variant ? ["Variant", p.variant] : null,
         ["Meets every requirement", p ? (p.feasible ? "Yes" : `No: ${(p.violations || []).map((v) => readable(String(v), names)).join("; ")}`) : DASH],
         ["Rank", `1${summary.counts && isNum(summary.counts.points) ? ` of ${fmtInt(summary.counts.points)} designs` : ""}`],
-        tierLabel(rec.tier) ? ["Tier", tierLabel(rec.tier)] : null,
+        tierLabel(rec.tier, partnerWords) ? ["Tier", tierLabel(rec.tier, partnerWords)] : null,
         p ? ["Integration", `${patternLabel(p.pattern)} · non-AI realised by ${policyLabel(p.policy).toLowerCase()}`] : null,
         rec.runner_up ? ["Runner-up", pointName(names[rec.runner_up], rec.runner_up)] : null,
         (rec.decided_by || []).length ? ["Decided by", humanize(decidedText(rec.decided_by))] : null,
@@ -511,20 +518,47 @@ export function RecommendationPart({ study, summary, point, defaults }) {
             : null}`
       : null}
     ${p && (p.partner_ips || []).length
-      ? html`<${H3}>Partner IP</${H3}>
+      ? html`<${H3}>${partnerWords ? "Partner IP" : "Your IP"}</${H3}>
           <${Grid}
             head=${["IP", "Partner", "Role", "Connects to", "Interfaces"]}
             rows=${p.partner_ips.map((r) => [r.name || r.card, r.partner, readable(String(r.role || "")), `${humanize(r.attach) || DASH} (${patternLabel(r.pattern)})`, (r.interfaces || []).map((x) => String(x).toUpperCase()).join(", ")])}
           />`
       : null}
-    ${rec.partner_needed
+    ${partnerWords && rec.partner_needed
       ? html`<p>Partner IP is needed for this use case${rec.best_partner ? `; the best design made of partner IP is ${pointName(names[rec.best_partner.point_id], rec.best_partner.point_id)} (rank ${fmtInt(rec.best_partner.rank)})` : ""}.</p>`
       : null}
-    ${(summary.portfolio_gaps || []).length
+    ${partnerWords && (summary.portfolio_gaps || []).length
       ? html`<${H3}>Gaps of the IP portfolio</${H3}>
           <${Grid} head=${["Demand", "Function", "Reason"]} rows=${summary.portfolio_gaps.map((g) => [g.demand_id, humanize(g.function), sentence(readable(String(g.reason || "")))])} />`
       : null}
     ${p && (p.platform_notes || []).length ? html`<${H3}>Platform notes</${H3}><ul>${p.platform_notes.map((n, i) => html`<li key=${i}>${sentence(readable(n))}</li>`)}</ul>` : null}
+  </${Part}>`;
+}
+
+/** The visitor's own IP cards and the best designs that use them (own = pages/dse/own_ip.js withYourIPRows()). */
+export function YourIPPart({ own, summary }) {
+  const cards = (own && own.cards) || [];
+  const rows = (own && own.rows) || [];
+  const units = (summary && summary.metric_units) || {};
+  return html`<${Part} id="yourip" kicker="Results" title="With your IP">
+    <${Props} items=${cards.map((c) => [c.name || c.id, [classLabel(c.class), c.partner].filter(Boolean).join(" · ")])} />
+    ${!own
+      ? html`<${Empty}>Loading…</${Empty}>`
+      : !rows.length
+        ? html`<${Empty}>No explored design uses it.</${Empty}>`
+        : html`<${Grid}
+            head=${["Rank", "Design", "Feasible", "Latency", "Power", "Area"]}
+            align=${["right", null, null, "right", "right", "right"]}
+            rows=${rows.map((r) => [
+              fmtInt(r.rank),
+              `${r.name || r.id}${r.variant ? ` (${r.variant})` : ""}`,
+              r.feasible ? "Yes" : "No",
+              fmtMetric("latency_ms", (r.metrics || {}).latency_ms, units),
+              fmtMetric("power_mw", (r.metrics || {}).power_mw, units),
+              fmtMetric("area_mm2", (r.metrics || {}).area_mm2, units),
+            ])}
+          />
+          <p class="report-note">${rows.some((r) => r.feasible) ? `The best ${rows.length === 1 ? "design" : `${rows.length} designs`} using your IP.` : "None meets every requirement."}</p>`}
   </${Part}>`;
 }
 

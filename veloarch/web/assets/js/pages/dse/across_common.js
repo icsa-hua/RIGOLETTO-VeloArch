@@ -40,6 +40,7 @@ import { html, useEffect, useRef, useState } from "../../lib/preact.js";
 import { air, withScenario } from "../../lib/api.js";
 import { DASH, fmtElapsed, fmtNum, fmtSI, isNum } from "../../lib/format.js";
 import { useApp } from "../../lib/store.js";
+import { useSession } from "../../lib/session.js";
 import { AirDiagram, Plain, dseHref, plain } from "../../lib/airchitec.js";
 import { Details, Icon, Progress, Table, cx, useMediaQuery } from "../../lib/components.js";
 
@@ -426,8 +427,10 @@ const cardHref = (id) => dseHref.card(id);
 
 export function DesignDiagram({ diagram, name }) {
   const narrow = useMediaQuery("(max-width: 719px)");
+  const partnerWords = useSession().partner_ips_in_explorations !== false;
   if (!diagram || !diagram.svg) return null;
   const ips = diagram.partner_ips || [];
+  const ipTitle = partnerWords ? "Project IPs in this design" : "Your IP in this design";
   const host = diagram.host_candidates || null;
   const columns = [
     {
@@ -450,11 +453,13 @@ export function DesignDiagram({ diagram, name }) {
   ];
   return html`<div class="stack gap-16">
     <${AirDiagram} svg=${narrow && diagram.svg_narrow ? diagram.svg_narrow : diagram.svg} title=${name || "Block diagram"} filename=${`${(name || "diagram").replace(/[^A-Za-z0-9_.-]+/g, "_")}.svg`} />
-    <${Details} summary="Project IPs in this design" meta=${ips.length ? String(ips.length) : "None"}>
-      <div class="stack gap-8">
-        <${Table} dense columns=${columns} rows=${ips} rowKey="instance_id" empty="No project IP." ariaLabel="Project IPs in this design" />
-        ${host && host.host ? html`<p class="small muted">Host core: <a href=${cardHref(host.host)}>${host.host}</a></p>` : null}
-      </div>
-    </${Details}>
+    ${partnerWords || ips.length
+      ? html`<${Details} summary=${ipTitle} meta=${ips.length ? String(ips.length) : "None"}>
+          <div class="stack gap-8">
+            <${Table} dense columns=${columns} rows=${ips} rowKey="instance_id" empty="No project IP." ariaLabel=${ipTitle} />
+            ${host && host.host ? html`<p class="small muted">Host core: <a href=${cardHref(host.host)}>${host.host}</a></p>` : null}
+          </div>
+        </${Details}>`
+      : null}
   </div>`;
 }

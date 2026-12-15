@@ -285,7 +285,7 @@ export function WizardSteps({ steps, current, onStep }) {
     ${steps.map((s, i) => {
       const state = i === index ? "current" : s.done ? "done" : "todo";
       return html`<li key=${s.id} class=${cx("step", `is-${state}`)} aria-current=${state === "current" ? "step" : undefined}>
-        <button type="button" class="step-btn" onClick=${() => onStep(s.id)}>
+        <button type="button" class="step-btn" aria-label=${`${i + 1}. ${s.label}`} data-tip=${s.label} onClick=${() => onStep(s.id)}>
           <span class="step-dot">${state === "done" ? html`<${Icon} name="check" size=${12} />` : i + 1}</span>
           <span class="step-label">${s.label}</span>
         </button>

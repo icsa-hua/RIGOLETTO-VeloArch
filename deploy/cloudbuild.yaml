@@ -1,5 +1,5 @@
 # Builds the VeloArch image on Google Cloud Build and pushes it to the project's private Artifact Registry.
-#   gcloud builds submit --config deploy/cloudbuild.yaml --substitutions=_TAG=2.0.0,_COMMIT=$(git rev-parse --short HEAD)
+#   gcloud builds submit --config deploy/cloudbuild.yaml --substitutions=_TAG=2.1.0,_COMMIT=$(git rev-parse --short HEAD)
 # The image contains the AIrchitec engine (confidential): keep the repository private.
 substitutions:
   _REGION: europe-west1
