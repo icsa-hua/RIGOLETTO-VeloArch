@@ -39,6 +39,10 @@ building blocks, and the results show how designs with your IP compare. Your car
 **No partner data.** The consortium partners' IP cards are not in the app: explorations use generic building blocks
 and the IP you add. Use cases are the project's.
 
+**No login.** The study flow, including **Add your IP**, is open to everyone. The library's **More** pages (IP cards,
+design space, calibration and other engine internals), uploads of own model files and server settings open only with
+the project password (**Unlock**, once per session).
+
 The **library** (sidebar) holds what studies are made of: models, hardware, use cases, workloads, IP cards,
 explorations and reports. Steps 1, 2 and 6 work on their own; steps 3 to 5 need the exploration engine, AIrchitec,
 a separate private project included as a git submodule (see below).
@@ -88,7 +92,7 @@ elsewhere).
 
 **Own model files.** Loading a PyTorch file runs its code on the server. A server others can reach therefore offers
 no uploads of own model files and no change of server settings, unless it has a password (`VELOARCH_LOCK_PASSWORD`)
-that unlocks them once per workspace (**Unlock**). The public deployment has none: no password anywhere. Everything
+that unlocks them once per workspace (**Unlock**); the same password opens the library's **More** pages. Everything
 else is open to everyone: sample models, models given by their totals, hardware, studies, your own IP cards,
 explorations, results and reports. A server that only your own computer can reach is fully open when it has no
 password.

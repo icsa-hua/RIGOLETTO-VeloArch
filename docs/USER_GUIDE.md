@@ -49,9 +49,10 @@ visit starts with an empty workspace; a reload keeps your work, and tabs open at
 what you need (the study package, the report) before you leave. A server run with `VELOARCH_SESSIONS=0` has one
 shared workspace instead, kept on the server.
 
-**Own model files.** Loading a PyTorch file runs its code on the server, so a shared server may not offer **Upload**:
-use a sample model. (A server with an unlock password shows **Unlock** instead; it holds for your workspace until it
-ends.) Everything else is open: the sample models, models given by their totals, hardware, the roofline, studies,
+**Locked parts.** The library's **More** pages (IP cards, design space, calibration and other engine internals),
+uploading your own model files (loading a PyTorch file runs its code on the server) and the server settings need the
+project password: choose **Unlock** and give it once; it holds for your session. Everything in a study, including
+**Add your IP**, is open. Everything else is open: the sample models, models given by their totals, hardware, the roofline, studies,
 use cases, your own IP cards, explorations, results and reports.
 
 ## 2. The six steps

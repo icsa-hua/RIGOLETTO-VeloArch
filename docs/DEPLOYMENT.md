@@ -316,8 +316,8 @@ What the script sets:
 - Environment: `VELOARCH_SESSIONS=1`, `VELOARCH_ALLOWED_HOSTS=*.run.app`, `FORWARDED_ALLOW_IPS=*` (only Cloud Run's
   front end reaches the container), `AIRCHITEC_DSE_PROFILE=test` (the Quick profile). It removes
   `VELOARCH_AUTH_USER` and `VELOARCH_AUTH_PASSWORD`: the public link needs no login.
-- No password: `VELOARCH_LOCK_PASSWORD` is removed, so the link needs no login and offers no uploads of own model
-  files and no change of server settings (sample models only). Setting it (setup step 6) would add **Unlock**.
+- `VELOARCH_LOCK_PASSWORD` is set once by hand (setup step 6) and kept on every deploy. No login: it only unlocks
+  the library's **More** pages, uploads of own model files and server settings.
 
 The one-time setup is at the bottom of the script. Public access needs an admin step (roles/run.admin or Owner),
 already done: `gcloud run services update veloarch --region=europe-west1 --no-invoker-iam-check`.

@@ -44,7 +44,7 @@ import {
   icon,
 } from "./lib/components.js";
 import { NotInstalled, ScenarioDialogs, ScopeSelect } from "./lib/airchitec.js";
-import { UnlockHost, startOver, useSession, useSessionOnFocus } from "./lib/session.js";
+import { UnlockButton, UnlockHost, startOver, unlock, useSession, useSessionOnFocus } from "./lib/session.js";
 import {
   STEPS,
   StepFooter,
@@ -79,6 +79,17 @@ export const NAV = [
   { id: "calibration", label: "Calibration", icon: "gauge", href: "#/library/calibration", dse: true },
   { id: "reports", label: "Reports", icon: "file-text", href: "#/library/reports", dse: true },
 ];
+
+// the library pages under "More" (the engine's internals: IP cards, design space, ...) open only after Unlock
+const LOCKED_NAV = new Set(NAV.filter((it) => !it.primary).map((it) => it.id));
+
+function LockedPage({ title }) {
+  return html`<div class="page"><${EmptyState}
+    icon="lock"
+    title=${title ? `${title} is locked` : "Locked"}
+    action=${html`<${UnlockButton} size="md" variant="primary" />`}
+  /></div>`;
+}
 
 const BOTTOM_NAV = [
   { id: "guide", label: "Guide", icon: "book-open", href: "#/guide" },
@@ -358,7 +369,13 @@ function NavToggle({ label, icon: iconName, open, onToggle, controls, sub }) {
 /** The library: one "Library" row (collapsed by default); open: the main entries and a "More" row for the rest. */
 function LibraryNav({ activeNav, airMissing, onNavigate }) {
   const [open, toggleOpen] = useRemembered(LIBRARY_OPEN_KEY);
-  const [more, toggleMore] = useRemembered(LIBRARY_MORE_KEY);
+  const [moreOpen, toggleMore] = useRemembered(LIBRARY_MORE_KEY);
+  const { unlocked } = useSession();
+  const more = moreOpen && unlocked;
+  const onMore = async () => {
+    if (unlocked) toggleMore();
+    else if ((await unlock()) && !moreOpen) toggleMore();
+  };
   const item = (it) => html`<${NavItem}
     key=${it.id}
     item=${it}
@@ -370,12 +387,12 @@ function LibraryNav({ activeNav, airMissing, onNavigate }) {
   const rest = NAV.filter((it) => !it.primary);
   const active = NAV.find((it) => it.id === activeNav);
   let body;
-  if (!open) body = active ? item(active) : null;
+  if (!open) body = active && (active.primary || unlocked) ? item(active) : null;
   else {
     body = html`${primary.map(item)}
-      <${NavToggle} label="More" icon="ellipsis" open=${more} onToggle=${toggleMore} controls="nav-library-more" sub />
+      <${NavToggle} label="More" icon=${unlocked ? "ellipsis" : "lock"} open=${more} onToggle=${onMore} controls="nav-library-more" sub />
       <div id="nav-library-more" class="nav-sub">
-        ${more ? rest.map(item) : active && !active.primary ? item(active) : null}
+        ${more ? rest.map(item) : active && !active.primary && unlocked ? item(active) : null}
       </div>`;
   }
   return html`<div class="nav-group nav-library" role="group" aria-label="Library">
@@ -499,6 +516,7 @@ function Shell() {
   const main = useRef(null);
   const lastPath = useRef(route.path);
   useSessionOnFocus();
+  const session = useSession();
   const match = useMemo(() => matchRoute(ROUTES, route.parts), [route.path]);
   const redirect = match && match.route.redirect ? match.route.redirect(match.params) : null;
 
@@ -531,6 +549,7 @@ function Shell() {
   let content;
   if (redirect) content = null;
   else if (!current) content = html`<${NotFound} />`;
+  else if (!current.step && LOCKED_NAV.has(current.nav) && !session.unlocked) content = html`<${LockedPage} title=${current.title} />`;
   else if (current.step) {
     let inner;
     if (current.component) inner = html`<${current.component} params=${match.params} query=${route.query} path=${route.path} route=${current} />`;

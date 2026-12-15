@@ -13,9 +13,10 @@ A public link, open to everyone, that stores nothing and keeps the partner IPs o
   A workspace is deleted after 30 idle minutes (`VELOARCH_SESSION_IDLE_MIN`), with **Start over** in the top bar,
   and when the server stops or starts. `VELOARCH_SESSIONS=0` keeps the 2.0 behaviour (one shared workspace in the
   data folder).
-- **No login, no password.** Everything is open, including your own IP cards. A server others can reach does not
-  offer uploads of own model files (loading a PyTorch file runs code on the server) or changes of server settings;
-  a private install can open them with an optional password (`VELOARCH_LOCK_PASSWORD`, **Unlock**).
+- **No login.** The study flow is open to everyone, including your own IP cards. One password
+  (`VELOARCH_LOCK_PASSWORD`, **Unlock**, once per workspace) opens the library's **More** pages (IP cards, design
+  space, calibration and other engine internals), uploads of own model files (loading a PyTorch file runs code on
+  the server) and the server settings.
 - **Open needs.** Some required system functions (e.g. a security module or hypervisor support) were offered only
   by partner IPs. They are now listed under the recommendation as **Needs an IP for: …** instead of making every
   design infeasible; a card of your own that offers one makes it an ordinary requirement again.
