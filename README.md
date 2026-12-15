@@ -1,272 +1,127 @@
-# VeloArch — Cheatsheet
+# VeloArch
 
-AI accelerator architecture analyser. Upload a PyTorch model, pick target hardware, get latency / energy / bottleneck estimates instantly.
+VeloArch takes a PyTorch model from analysis to an architecture recommendation. It measures the model (FLOPs and
+memory traffic, layer by layer), estimates how it runs on accelerator hardware with the roofline model, and then
+hands it to an architecture exploration engine that recommends a chip architecture for a use case.
 
-**EU RIGOLETTO Project · Harokopio University of Athens**
+EU RIGOLETTO project · Harokopio University of Athens · MIT licence
 
----
+## The flow
 
-## Quick Start
+Everything happens in a **study**: one model, taken step by step to a recommendation for one use case.
+
+| Step | What you do | What you get |
+| --- | --- | --- |
+| 1. Model | Upload a `.pt`/`.pth` file (plus its class file when needed) or pick a sample | FLOPs, memory traffic, arithmetic intensity, a layer table |
+| 2. Hardware | Choose preset or custom hardware | Roofline chart, latency (ideal and layer by layer), energy, power, bottleneck |
+| 3. Use case | Pick the use case the model serves, give its rate and deadline, attach the model | The model as the use case's AI workload, with a FLOPs cross-check |
+| 4. Exploration | Run the design-space exploration | Live progress while many candidate designs are evaluated |
+| 5. Results | Read the recommendation, the alternatives and the details | The recommended architecture, why, the runner-up, sensitivity, trust |
+| 6. Report | Open the study report | One document to print, save as PDF or download as Markdown |
+
+Each screen shows only what you need to go on: one main action, a few numbers, and "Continue" in the same place at
+the bottom right. Explanations sit behind small ⓘ icons and closed sections; the report writes everything out in full.
+
+The **library** (one collapsed row in the sidebar) holds what studies are made of: models, hardware, roofline comparisons, use cases, workloads, IP
+cards, explorations, across-use-case fits, the design space, calibration and reports.
+
+Steps 1, 2 and 6 are VeloArch's own and always work. Steps 3 to 5 need the exploration engine, **AIrchitec**, a
+separate private project included as an optional git submodule (see below).
+
+## Quick start
+
+You need Python 3.10 or newer (3.11 is tested) and git.
+
+### With conda
 
 ```bash
+conda create -n veloarch python=3.11
 conda activate veloarch
-python app.py
-# open http://localhost:5000
+pip install -r requirements.txt
+pip install -e .
 ```
 
----
+### With a plain virtual environment
 
-## How It Works
-
-```
-PyTorch model file (.pt / .pth)
-        │
-        ▼
-  load_model_from_path()          ← auto-detects format
-        │
-        ▼
-  ModelParser.analyze()           ← hook-based FLOPs + memory count
-        │
-        ▼
-  Evaluator.run()                 ← roofline model per architecture
-        │
-        ▼
-  latency · energy · throughput · bottleneck
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pip install -e .
 ```
 
-### 1 · Model Loading
+On Linux machines without an NVIDIA GPU, install the smaller CPU build of PyTorch first:
+`pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu`.
 
-Four formats are supported, detected automatically:
+### Run
 
-| File | Code file needed? | How saved |
-|------|:-----------------:|-----------|
-| `resnet18_full.pt` | No | `torch.save(model, path)` — class from installed package |
-| `simple_clf.pth` | **Yes** | `torch.save(model.state_dict(), path)` — custom class |
-| `yolov8n.pt` | No | Ultralytics checkpoint (`ckpt['model']`) |
-| TorchScript `.pt` | No | `torch.jit.save(scripted, path)` |
-
-**State-dict rule:** if the class is not from an installed package (torchvision, ultralytics…), you must upload a `.py` file alongside the weights.
-
-### 2 · Model Class Code (`.py`)
-
-Required only for state-dict `.pth` files with custom architectures.  
-The script must expose the model in one of these ways:
-
-```python
-# preferred
-model = MyNet(num_classes=10)
-
+```bash
+python app.py                      # starts the server and opens the browser
 # or
-def get_model():
-    return MyNet(num_classes=10)
-
-# or — works only if __init__ takes no required args
-class MyNet(nn.Module): ...
+veloarch serve                     # the same, without opening the browser
 ```
 
-### 3 · FLOPs Counter
+Then open <http://127.0.0.1:5001>. Your data (models, studies, explorations) is kept in `var/` next to the code;
+`veloarch serve --data-dir PATH` or `VELOARCH_DATA_DIR` puts it elsewhere. On the Studies page, upload a model or
+try a sample to start your first study.
 
-Hook-based, fires on `Conv1d`, `Conv2d`, `Conv3d`, `Linear`.  
-Convention: **1 multiply-add = 2 ops** (IEEE standard).
+### The exploration engine (optional)
 
-```
-ops  = 2 × B × H × W × Cin × Cout × Kh × Kw   (Conv2d)
-ops  = 2 × B × in_features × out_features        (Linear)
-mem  = output.numel() × 4 bytes                  (all layers, float32)
-```
-
-A single zero-input forward pass is run. Partial counts are returned if the pass fails (e.g. YOLO post-processing on a blank image).
-
-### 4 · Roofline Model
-
-Each workload–architecture pair is evaluated analytically:
-
-```
-arithmetic_intensity  =  ops / memory_bytes          (ops/byte)
-ridge_point           =  peak_compute / bandwidth     (ops/byte)
-
-latency   = max(ops / peak_compute,  memory_bytes / bandwidth)
-energy    = ops × energy_per_op  +  memory_bytes × energy_per_byte
-bottleneck = "compute"  if AI ≥ ridge_point
-             "memory"   if AI <  ridge_point
-```
-
-### 5 · Preset Architectures
-
-| Name | Parallel Units | Frequency | Bandwidth | Energy/op | Notes |
-|------|:--------------:|:---------:|:---------:|:---------:|-------|
-| VPU | 256 | 1 GHz | 50 GB/s | 2 pJ | 28 nm embedded VPU, LPDDR4x |
-| NPU | 1024 | 1 GHz | 100 GB/s | 1 pJ | Systolic-array NPU, LPDDR5 |
-| VPU+DVFS | 256 | 700 MHz | 50 GB/s | 0.98 pJ | Same VPU at 0.7× freq, E∝f² |
-| RTX 5060 | 7680 | 2.572 GHz | 448 GB/s | 7.3 pJ | Blackwell GB206, GDDR7, 145 W TDP |
-
-`parallel_units` for RTX 5060 = 3840 CUDA cores × 2 FP32 ops/cycle (FMA), giving the published 19.75 TFLOPS.
-
-Custom architectures can be added in the UI (any number).
-
----
-
-## Architecture Inputs → Output Metrics
-
-This section maps every accelerator input parameter to the outputs it drives.
-
-### Input parameters
-
-| Parameter | Unit | What it means |
-|-----------|------|---------------|
-| `parallel_units` | — | Processing elements active each clock cycle. For embedded VPUs/NPUs this is the MAC array width; for CUDA GPUs use `cores × 2` to account for FMA dual-issue. |
-| `frequency` | Hz | Clock rate. Together with `parallel_units` this sets the ceiling on how fast arithmetic can run. |
-| `energy_per_op` | J/op | Energy consumed per floating-point operation. Derived from TDP ÷ peak throughput. Reflects silicon technology node and micro-architecture efficiency. |
-| `energy_per_byte` | J/byte | Energy per byte transferred from/to main memory. Reflects memory technology (LPDDR4 ≈ 5 pJ/B, LPDDR5 ≈ 3 pJ/B, GDDR7 ≈ 20 pJ/B). |
-| `memory_bandwidth` | B/s | Peak sustained data rate from main memory to the accelerator. |
-
-Two derived architecture constants are computed internally:
-
-```
-peak_compute  =  parallel_units × frequency          [ops/s]
-ridge_point   =  peak_compute   / memory_bandwidth   [ops/byte]
-```
-
-### Output metrics and their formulas
-
-**Latency**
-```
-latency = max( ops / peak_compute,  memory_bytes / bandwidth )   [s]
-```
-The roofline model takes the *maximum* of the compute time and the memory time — whichever is larger is the bottleneck. Increasing `parallel_units` or `frequency` shrinks the first term; increasing `memory_bandwidth` shrinks the second.
-
-**Energy**
-```
-energy = ops × energy_per_op  +  memory_bytes × energy_per_byte   [J]
-```
-Two independent cost centres: arithmetic work and memory traffic. A memory-bound workload is dominated by the second term; compute-bound by the first.
-
-**Effective Throughput**
-```
-eff_throughput = ops / latency   [ops/s]
-```
-The actual operations-per-second the workload achieves on this hardware. This is workload-dependent — it equals `peak_compute` only when the workload is perfectly compute-bound. A memory-bound workload reaches `arithmetic_intensity × bandwidth`, which is below peak.
-
-**Bottleneck**
-```
-arithmetic_intensity (AI) = ops / memory_bytes   [ops/byte]
-
-bottleneck = "compute"  if  AI ≥ ridge_point
-             "memory"   if  AI <  ridge_point
-```
-`AI` (the x-axis of the roofline plot) measures how many operations the workload does per byte it moves. The `ridge_point` is the hardware's knee: above it the chip is compute-saturated; below it the memory bus is saturated.
-
-**Bound Ratio**
-```
-bound_ratio = AI / ridge_point
-```
-The *distance* from the ridge point. `bound_ratio > 1` means compute-bound (the further above 1, the more compute-bound); `< 1` means memory-bound. Displayed in the UI as `compute ×N` or `memory ×N`.
-
-**HW Utilization**
-```
-attainable      = min( peak_compute,  AI × bandwidth )   [ops/s]
-hw_utilization  = attainable / peak_compute              [0–1]
-```
-The fraction of theoretical peak compute that can be achieved given the workload's arithmetic intensity. A compute-bound workload reaches 100 %; a memory-bound workload reaches `AI / ridge_point × 100 %`. This is the single number that tells you how well the hardware fits the workload.
-
-### How to use these relationships
-
-| Goal | Lever |
-|------|-------|
-| Reduce latency of a compute-bound workload | Increase `parallel_units` or `frequency` |
-| Reduce latency of a memory-bound workload | Increase `memory_bandwidth` |
-| Reduce energy without changing latency | Lower `energy_per_op` (better process node) or reduce `memory_bytes` (quantisation, pruning) |
-| Push a workload from memory-bound to compute-bound | Increase arithmetic intensity — e.g. larger batch size, fused kernels, or tiling |
-| Compare two architectures on the same workload | Look at `hw_utilization`: the architecture with higher utilisation is a better fit |
-
----
-
-## Input Shape
-
-Set **B × C × H × W** to match the model's expected input:
-
-| Task | Typical shape |
-|------|--------------|
-| Classification | `1 × 3 × 224 × 224` |
-| Segmentation | `1 × 3 × 256 × 256` (H, W divisible by 8 for UNet-style) |
-| Object Detection | `1 × 3 × 320 × 320` or `640 × 640` for YOLO |
-
----
-
-## Test Models
-
-Run once to generate sample weight files:
+AIrchitec lives in `external/airchitec` as a private git submodule. With access to its repository:
 
 ```bash
-conda activate veloarch
-python generate_test_models.py
+git submodule update --init
+pip install -e external/airchitec
 ```
 
-| File | Code file | Input shape |
-|------|-----------|-------------|
-| `test_models/classification/resnet18_full.pt` | — | `1,3,224,224` |
-| `test_models/classification/simple_clf.pth` | `simple_clf.py` | `1,3,224,224` |
-| `test_models/semantic/simple_unet.pth` | `simple_unet.py` | `1,3,256,256` |
-| `test_models/obj_det/yolov8n.pt` | — | `1,3,320,320` |
-| `test_models/obj_det/simple_det.pth` | `simple_det.py` | `1,3,320,320` |
+Restart VeloArch afterwards. Without it, VeloArch works fully for model analysis, hardware comparison and reports;
+the exploration steps show how to install it.
 
----
+### YOLO models (optional)
 
-## API
+`pip install ultralytics` (AGPL-3.0) to analyse Ultralytics checkpoints such as the
+bundled `yolov8n.pt`.
 
-`POST /api/evaluate` — multipart form
+## Command line
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `config` | JSON string | `{ workloads: [...], architectures: [...] }` |
-| `model_file_0` | file | Weights for workload 0 |
-| `code_file_0` | file (optional) | Class definition for workload 0 |
-| `model_file_1` | file | Weights for workload 1 (if multiple) |
-
-Returns:
-```json
-{
-  "results": [
-    {
-      "workload": "ResNet18",
-      "architecture": "NPU",
-      "latency_ms": 5.36,
-      "energy_mj": 5.52,
-      "throughput_ops": 1.024e12,
-      "bottleneck": "compute",
-      "arithmetic_intensity": 554.7,
-      "ops": 5.49e9,
-      "memory_mb": 9.9
-    }
-  ],
-  "workloads": [...],
-  "architectures": [...]
-}
+```bash
+veloarch serve [--host H] [--port P] [--data-dir DIR] [--open]
+veloarch analyze test_models/classification/resnet18_full.pt --shape 1,3,224,224
+veloarch handoff MODEL.pt [--code CLASS.py] --shape 1,3,224,224 --out DIR [--rate 30] [--deadline 33]
+veloarch version
 ```
 
----
+`analyze` prints the FLOPs, memory traffic and the roofline on the preset hardware; `handoff` writes the model
+package (`model.onnx` + `handoff.json`) and checks it with AIrchitec when it is installed. Both run the model in
+the current process: use them only with files you trust.
 
-## Project Structure
+## Tests
 
-```
-app.py                      Flask web app (port 5000)
-src/
-  engine.py                 Core engine — loader, FLOPs counter, roofline model
-templates/
-  index.html                Single-page UI (Bootstrap 5 + Chart.js)
-test_models/
-  classification/           resnet18_full.pt · simple_clf.pth + .py
-  semantic/                 simple_unet.pth + .py
-  obj_det/                  yolov8n.pt · simple_det.pth + .py
-generate_test_models.py     Script to create all test weight files
+```bash
+pip install -r requirements-dev.txt
+python -m playwright install chromium      # only for the browser test
+python -m pytest -q                        # unit, API, security and bridge tests
+VELOARCH_E2E=1 python -m pytest -q tests/test_e2e.py   # the browser test (starts its own server)
 ```
 
----
+## Documentation
 
-## Requirements
+- [User guide](docs/USER_GUIDE.md): every step and library page, and how to read the results. The same content is
+  in the app under **Guide**.
+- [Analytical model](docs/MODEL.md): formulas, conventions and what changed in 2.0.
+- [Architecture](docs/ARCHITECTURE.md): how the server, the worker processes and the exploration engine fit
+  together; the security model.
+- [Deployment](docs/DEPLOYMENT.md): Docker, settings, authentication, reverse proxies, backups, upgrades.
+- [API](docs/API.md): the HTTP API for scripts.
+- [Γρήγορη εκκίνηση](docs/QUICKSTART_EL.md): quick start in Greek.
+- [Changelog](CHANGELOG.md)
 
-```
-torch · torchvision · ultralytics · flask
-```
+## Credits
 
-Install: `pip install torch torchvision ultralytics flask`
+VeloArch is developed at Harokopio University of Athens within the EU RIGOLETTO project. The architecture
+exploration engine is AIrchitec, a separate design-space exploration project, used through its API. The roofline
+model follows S. Williams, A. Waterman and D. Patterson, “Roofline: an insightful visual performance model for
+multicore architectures”, Communications of the ACM 52(4), 65–76, 2009.
+
+VeloArch is released under the [MIT licence](LICENSE). Third-party components bundled with the web UI are listed
+in `veloarch/web/assets/vendor/VENDOR.md` and `third_party/`.

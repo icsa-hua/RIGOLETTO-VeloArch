@@ -1,0 +1,528 @@
+/**
+ * Report building blocks shared by the study report (study/report.js) and the library reports (dse/report.js).
+ * The VeloArch part is built here from the model record and POST /api/evaluate; the exploration-engine parts come from
+ * GET /airchitec/api/reports (HTML for the page, Markdown for the download) and are sanitised by SafeHtml.
+ *
+ * Exports
+ *   ENGINE_PARTS                       [{id, label, description, slow}] the engine's report parts
+ *   useEngineReport({ucs, parts, scenario, enabled})  → {sections, error, loading, elapsed, reload}
+ *        sections = [{uc, part, html}] one per use case and part, cleaned (cover dropped, first heading removed,
+ *        internal codes removed from the text); `elapsed` counts seconds while the request runs
+ *   fetchEngineMarkdown({ucs, parts, scenario})  → Promise<string> (headings moved one level down)
+ *   EngineSection{section, title, kicker}   one engine part, in our report style
+ *   PartHead{kicker, title}            the heading of a report part
+ *   SlowNotice{elapsed, profile, onCancel}  the explanation shown while a slow part is computed
+ *   ModelPart{model}, LayersPart{model}, RooflinePart{rows}   the VeloArch parts
+ *   veloMarkdown({model, rows, parts})  the VeloArch parts as Markdown
+ *   ReportCover{kicker, title, subtitle, items}
+ *   openPrintView(element, title)       opens the report element in a new window with the print stylesheet
+ *   reportFileName(title, ext)          "veloarch-report-<slug>.<ext>"
+ *   engineFooter(info)                 "Architecture exploration engine: AIrchitec <version>"
+ *   splitEngineHtml(html)              the engine's HTML report → [{uc, part, heading, html}] (cleaned)
+ *   demoteMarkdown(md)                 Markdown with every heading one level down, the leading comment dropped
+ *   domToMarkdown(element, engineMd)   the rendered report as Markdown (engine parts replaced by engineMd[part])
+ */
+import { html, useEffect, useState } from "../../lib/preact.js";
+import { air } from "../../lib/api.js";
+import { DASH, fmtBytes, fmtDateAbs, fmtElapsed, fmtEnergy, fmtFlopRate, fmtFlops, fmtInt, fmtIntensity, fmtNum, fmtPct, fmtPower, fmtShape, fmtTime, isNum, plural } from "../../lib/format.js";
+import { plain } from "../../lib/airchitec.js";
+import { Button, KeyValue, Progress, SafeHtml, toast } from "../../lib/components.js";
+import { words } from "./uc_common.js";
+
+export const ENGINE_PARTS = [
+  { id: "profile", label: "Use-case profile", description: "Heat map, classes, function needs, requirements and workloads." },
+  { id: "dse", label: "Exploration results", description: "The recommended architecture, its alternatives and their sensitivity." },
+  {
+    id: "fit",
+    label: "Fit across use cases",
+    description: "How the recommended design fits every other use case, with the smallest changes that would make it fit.",
+    slow: true,
+  },
+];
+
+// ------------------------------------------------------------------------------------------------ engine HTML
+const SKIP_PLAIN = new Set(["CODE", "PRE"]);
+const bare = (x) => String(x || "").replace(/^[\s;,:.]+|[\s;,:.)]+$/g, "");
+
+function plainTextNodes(root) {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    let p = node.parentElement;
+    let skip = false;
+    while (p && p !== root) {
+      if (SKIP_PLAIN.has(p.tagName)) {
+        skip = true;
+        break;
+      }
+      p = p.parentElement;
+    }
+    if (skip || !node.nodeValue || !/[A-Za-z]/.test(node.nodeValue)) continue;
+    // plain() works on whole sentences; on a fragment between inline elements keep the fragment's own punctuation
+    const text = node.nodeValue;
+    const core = text.trim();
+    const cleaned = plain(core).replace(/\bsource source document\b/g, "source document");
+    if (bare(cleaned) === bare(core)) continue;
+    node.nodeValue = text.match(/^[\s;,:]*/)[0] + bare(cleaned) + text.match(/[\s;,:.)]*$/)[0];
+  }
+}
+
+/** Splits the engine's HTML report into its parts and cleans each one for our page. */
+export function splitEngineHtml(source) {
+  const doc = new DOMParser().parseFromString(String(source || ""), "text/html");
+  doc.querySelectorAll(".cover, .noprint, style, script").forEach((el) => el.remove());
+  const parts = [...doc.querySelectorAll("section.part")];
+  const roots = parts.length ? parts : [doc.body];
+  return roots.map((el) => {
+    const id = el.id || "";
+    const m = id.match(/^(.*)-(profile|dse|fit)$/);
+    const first = el.querySelector("h1");
+    const heading = first ? first.textContent.trim() : "";
+    if (first) first.remove();
+    el.querySelectorAll("h1").forEach((h) => {
+      const h2 = doc.createElement("h2");
+      h2.innerHTML = h.innerHTML;
+      h.replaceWith(h2);
+    });
+    // the engine's command-line commands ("generated by `airchitec explore …`") name the engine in words
+    el.querySelectorAll("code").forEach((c) => {
+      const t = c.textContent || "";
+      if (/^\s*airchitec\s/i.test(t)) c.replaceWith(doc.createTextNode("the exploration engine"));
+      // the engine's own file paths ("data/uc_profiles/UC_x.json", "config/….yaml") mean nothing to the reader
+      else if (/^\s*(?:data|config)\/[\w./-]+\.(?:json|ya?ml|md)\s*$/.test(t)) c.replaceWith(doc.createTextNode("(in the engine's data)"));
+      else if (/^\s*config\/?\s*$/.test(t)) c.replaceWith(doc.createTextNode("the engine's configuration"));
+    });
+    plainTextNodes(el);
+    return { uc: m ? m[1] : null, part: m ? m[2] : null, heading, html: el.innerHTML };
+  });
+}
+
+function reportQuery({ ucs, parts, scenario, format }) {
+  return { ucs: ucs.join(","), parts: parts.join(","), format, scenario: scenario || undefined };
+}
+
+export function useEngineReport({ ucs, parts, scenario, enabled = true }) {
+  const key = enabled && ucs.length && parts.length ? JSON.stringify([ucs, parts, scenario]) : null;
+  const [state, setState] = useState({ key: null, sections: null, error: null, loading: false });
+  const [attempt, setAttempt] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!key) {
+      setState({ key: null, sections: null, error: null, loading: false });
+      return undefined;
+    }
+    let alive = true;
+    const controller = new AbortController();
+    const started = Date.now();
+    setElapsed(0);
+    const timer = window.setInterval(() => setElapsed((Date.now() - started) / 1000), 1000);
+    setState((s) => ({ key, sections: s.key === key ? s.sections : null, error: null, loading: true }));
+    air
+      .get("/api/reports", { query: reportQuery({ ucs, parts, scenario, format: "html" }), signal: controller.signal, headers: { Accept: "text/html" } })
+      .then(
+        (text) => alive && setState({ key, sections: splitEngineHtml(text), error: null, loading: false }),
+        (error) => alive && error.name !== "AbortError" && setState({ key, sections: null, error, loading: false }),
+      )
+      .finally(() => window.clearInterval(timer));
+    return () => {
+      alive = false;
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [key, attempt]);
+  return { ...state, elapsed, reload: () => setAttempt((a) => a + 1) };
+}
+
+/** Moves every Markdown heading one level down (outside code fences) and drops the engine's leading comment. */
+export function demoteMarkdown(md) {
+  let fenced = false;
+  return String(md || "")
+    .replace(/^\s*<!--[\s\S]*?-->\s*/, "")
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) fenced = !fenced;
+      if (!fenced && /^#{1,5}\s/.test(line)) return `#${line}`;
+      return line;
+    })
+    .join("\n")
+    .trim();
+}
+
+export async function fetchEngineMarkdown({ ucs, parts, scenario }) {
+  const text = await air.get("/api/reports", { query: reportQuery({ ucs, parts, scenario, format: "md" }), headers: { Accept: "text/markdown" } });
+  return demoteMarkdown(plainMarkdown(typeof text === "string" ? text : ""));
+}
+
+function plainMarkdown(md) {
+  let fenced = false;
+  return md
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) fenced = !fenced;
+      if (fenced || !/[A-Za-z]/.test(line)) return line;
+      // keep inline code spans as they are
+      return line
+        .split(/(`[^`]*`)/)
+        .map((seg, i) => {
+          if (i % 2) return seg;
+          // plain() trims: keep the spaces around the text so "Rank 1 `id`" does not become "Rank 1`id`"
+          const [, lead, body, trail] = seg.match(/^(\s*)([\s\S]*?)(\s*)$/);
+          return body ? lead + (plain(body) || body) + trail : seg;
+        })
+        .join("");
+    })
+    .join("\n");
+}
+
+// ------------------------------------------------------------------------------------------------ parts (UI)
+export function PartHead({ kicker, title }) {
+  return html`<div class="report-part-head">
+    ${kicker ? html`<div class="report-part-kicker">${kicker}</div>` : null}
+    <h2 class="report-part-title">${title}</h2>
+  </div>`;
+}
+
+export function EngineSection({ section, title, kicker, id }) {
+  return html`<section class="report-part" id=${id ? `rp-${id}` : undefined} data-part=${id} data-engine=${section.part || id || undefined}>
+    <${PartHead} kicker=${kicker} title=${title || section.heading} />
+    <${SafeHtml} html=${section.html} />
+  </section>`;
+}
+
+export function SlowNotice({ elapsed, quick, onCancel, label = "Computing the fit across use cases…" }) {
+  return html`<div class="report-waiting" role="status">
+    <div class="report-waiting-head"><span class="spinner" aria-hidden="true"></span><span>${label}</span><span class="spacer"></span><span class="num muted">${fmtElapsed(elapsed || 0)}</span></div>
+    <${Progress} indeterminate showValue=${false} />
+    <p class="small muted">First time only: ${quick ? "a few seconds (Quick profile)" : "about 4–5 minutes (Full profile)"}. Later reports reuse it.</p>
+    ${onCancel ? html`<div><${Button} size="sm" onClick=${onCancel}>Leave the fit out</${Button}></div>` : null}
+  </div>`;
+}
+
+export function ReportCover({ kicker, title, subtitle, items }) {
+  return html`<header class="report-cover">
+    <div class="report-kicker">${kicker}</div>
+    <h1 class="report-title">${title}</h1>
+    ${subtitle ? html`<p class="report-sub">${subtitle}</p>` : null}
+    ${items && items.length ? html`<${KeyValue} dense items=${items} />` : null}
+  </header>`;
+}
+
+function Kpis({ items }) {
+  return html`<div class="report-kpis">
+    ${items.map(([label, value]) => html`<div key=${label} class="report-kpi"><div class="report-kpi-label">${label}</div><div class="report-kpi-value">${value}</div></div>`)}
+  </div>`;
+}
+
+const flops = (m) => (m && isNum(m.operations) ? m.operations : null);
+const share = (x) => (x > 0 && x < 0.0005 ? "< 0.1%" : fmtPct(x, 1));
+
+export function ModelPart({ model }) {
+  const m = model;
+  const warnings = m.warnings || [];
+  const src = m.source || {};
+  const w = src.weights || {};
+  const row = (k, v) => html`<tr><th>${k}</th><td>${v === null || v === undefined || v === "" ? DASH : v}</td></tr>`;
+  return html`<section class="report-part" id="rp-model" data-part="model">
+    <${PartHead} kicker="Model" title=${`Model analysis: ${m.name}`} />
+    <${Kpis}
+      items=${[
+        ["Operations per inference", fmtFlops(flops(m))],
+        ["Memory traffic", fmtBytes(m.memory_bytes)],
+        ["Arithmetic intensity", fmtIntensity(m.arithmetic_intensity)],
+        ["Parameters", isNum(m.params) ? fmtInt(m.params) : DASH],
+      ]}
+    />
+    <div class="prose">
+      <div class="prose-table"><table class="report-props">
+        <tbody>
+          ${row("Task", words(m.task_type || "other"))}
+          ${row("Input shape", m.input_shape ? fmtShape(m.input_shape) : DASH)}
+          ${row("Input size", isNum(m.input_bytes) ? fmtBytes(m.input_bytes) : null)}
+          ${row("Precision", m.precision ? `${m.precision.value} (${m.precision.basis || "detected"})` : DASH)}
+          ${row("Layers analysed", isNum(m.layer_count) ? fmtInt(m.layer_count) : DASH)}
+          ${row("Analysis", `${m.partial_analysis ? "Partial: some operations are not counted" : "Complete"}${isNum(m.coverage) ? ` · ${fmtPct(m.coverage, 1)} of the operations in analysed layers` : ""}`)}
+          ${isNum(m.operations_hooks) && isNum(m.operations) && Math.abs(m.operations_hooks - m.operations) > 1e-6 * m.operations ? row("Operations (forward hooks)", fmtFlops(m.operations_hooks)) : null}
+          ${row("Forward pass", m.forward_ok === false ? `Failed: ${m.forward_error || "no reason given"}` : m.forward_ok ? "Ran" : null)}
+          ${row("Kind", m.kind ? words(m.kind) : null)}
+          ${row("Source", w.name ? `${w.name}${isNum(w.size) ? ` · ${fmtBytes(w.size)}` : ""}` : m.kind === "manual" ? "Entered by hand" : src.sample_id ? `Sample ${src.sample_id}` : DASH)}
+          ${w.sha256 ? row("SHA-256", html`<code>${w.sha256}</code>`) : null}
+          ${src.load_method ? row("Loaded as", src.load_method) : null}
+          ${m.created_at ? row("Analysed", fmtDateAbs(m.created_at)) : null}
+        </tbody>
+      </table></div>
+      ${(src.load_notes || []).length ? html`<p><strong>Notes from loading</strong></p><ul>${src.load_notes.map((n, i) => html`<li key=${i}>${n}</li>`)}</ul>` : null}
+      ${warnings.length ? html`<p><strong>Notes from the analysis</strong></p><ul>${warnings.map((x, i) => html`<li key=${i}>${x}</li>`)}</ul>` : html`<p>The analysis raised no warnings.</p>`}
+    </div>
+  </section>`;
+}
+
+export function LayersPart({ model }) {
+  const rows = [...((model && model.type_breakdown) || [])].sort((a, b) => (b.ops || 0) - (a.ops || 0));
+  if (!rows.length) return null;
+  const total = rows.reduce((s, r) => s + (r.ops || 0), 0) || 1;
+  return html`<section class="report-part">
+    <${PartHead} kicker="VeloArch analysis" title="Layers by type" />
+    <div class="prose">
+      <div class="prose-table"><table>
+        <thead><tr><th>Layer type</th><th align="right">Layers</th><th align="right">Operations</th><th>Share of operations</th><th align="right">Memory traffic</th></tr></thead>
+        <tbody>
+          ${rows.map(
+            (r) => html`<tr key=${r.type}>
+              <td>${r.type}</td>
+              <td align="right">${fmtInt(r.count)}</td>
+              <td align="right">${fmtFlops(r.ops)}</td>
+              <td><span class="report-bar" aria-hidden="true"><span style=${`width:${Math.max(1, ((r.ops || 0) / total) * 100)}%`}></span></span>${share((r.ops || 0) / total)}</td>
+              <td align="right">${fmtBytes(r.memory_bytes)}</td>
+            </tr>`,
+          )}
+        </tbody>
+      </table></div>
+    </div>
+  </section>`;
+}
+
+const BOUND = { compute: "Compute", memory: "Memory", unknown: DASH };
+
+export function RooflinePart({ rows, error }) {
+  return html`<section class="report-part">
+    <${PartHead} kicker="VeloArch analysis" title="Roofline on the study hardware" />
+    ${error
+      ? html`<p class="report-empty-part">The roofline could not be computed: ${error.message || String(error)}</p>`
+      : !rows
+        ? html`<p class="report-empty-part">Computing…</p>`
+        : !rows.length
+          ? html`<p class="report-empty-part">No hardware is chosen for this study.</p>`
+          : html`<div class="prose">
+              <div class="prose-table"><table>
+                <thead><tr>
+                  <th>Hardware</th><th align="right">Latency</th><th align="right">Layer by layer</th><th align="right">Inferences/s</th>
+                  <th align="right">Energy</th><th align="right">Average power</th><th align="right">Utilisation</th><th>Bound by</th>
+                </tr></thead>
+                <tbody>
+                  ${rows.map(
+                    (r) => html`<tr key=${r.architecture_id}>
+                      <td>${r.architecture}</td>
+                      <td align="right">${isNum(r.latency_s) ? fmtTime(r.latency_s) : DASH}</td>
+                      <td align="right">${isNum(r.latency_layerwise_ms) ? fmtTime(r.latency_layerwise_ms / 1000) : DASH}</td>
+                      <td align="right">${isNum(r.latency_s) && r.latency_s > 0 ? fmtNum(1 / r.latency_s) : DASH}</td>
+                      <td align="right">${fmtEnergy(r.energy_j)}</td>
+                      <td align="right">${fmtPower(r.avg_power_w)}</td>
+                      <td align="right">${fmtPct(r.hw_utilization, 1)}</td>
+                      <td>${BOUND[r.bottleneck] || DASH}</td>
+                    </tr>`,
+                  )}
+                </tbody>
+              </table></div>
+              <p class="report-note">
+                Latency: the whole model on the roofline, with compute and memory traffic overlapping perfectly. Layer by layer: each layer bounded
+                separately, without fusion, an upper-style estimate. Peak compute is 2 operations per multiply-accumulate unit and cycle.
+              </p>
+            </div>`}
+  </section>`;
+}
+
+// ------------------------------------------------------------------------------------------------ Markdown
+const mdCell = (v) => String(v ?? DASH).replace(/\|/g, "\\|").replace(/\n/g, " ");
+const mdRow = (cells) => `| ${cells.map(mdCell).join(" | ")} |`;
+
+export function veloMarkdown({ model, rows, parts = { model: true, layers: true, roofline: true } }) {
+  const out = [];
+  const m = model;
+  if (m && parts.model) {
+    out.push(`## Model: ${m.name}`, "");
+    out.push(mdRow(["Property", "Value"]), mdRow(["---", "---"]));
+    out.push(mdRow(["Operations per inference", fmtFlops(flops(m))]));
+    out.push(mdRow(["Memory traffic", fmtBytes(m.memory_bytes)]));
+    out.push(mdRow(["Arithmetic intensity", fmtIntensity(m.arithmetic_intensity)]));
+    out.push(mdRow(["Parameters", isNum(m.params) ? fmtInt(m.params) : DASH]));
+    out.push(mdRow(["Task", words(m.task_type || "other")]));
+    out.push(mdRow(["Input shape", m.input_shape ? fmtShape(m.input_shape) : DASH]));
+    out.push(mdRow(["Precision", m.precision ? `${m.precision.value} (${m.precision.basis || "detected"})` : DASH]));
+    out.push(mdRow(["Analysis", m.partial_analysis ? "Partial" : "Complete"]));
+    out.push("");
+    if ((m.warnings || []).length) {
+      out.push("Notes from the analysis:", "", ...m.warnings.map((w) => `- ${w}`), "");
+    }
+  }
+  if (m && parts.layers && (m.type_breakdown || []).length) {
+    const list = [...m.type_breakdown].sort((a, b) => (b.ops || 0) - (a.ops || 0));
+    const total = list.reduce((s, r) => s + (r.ops || 0), 0) || 1;
+    out.push("## Layers by type", "");
+    out.push(mdRow(["Layer type", "Layers", "Operations", "Share", "Memory traffic"]), mdRow(["---", "---:", "---:", "---:", "---:"]));
+    for (const r of list) out.push(mdRow([r.type, fmtInt(r.count), fmtFlops(r.ops), share((r.ops || 0) / total), fmtBytes(r.memory_bytes)]));
+    out.push("");
+  }
+  if (parts.roofline && rows && rows.length) {
+    out.push("## Roofline on the study hardware", "");
+    out.push(
+      mdRow(["Hardware", "Latency", "Layer by layer", "Inferences/s", "Energy", "Average power", "Utilisation", "Bound by"]),
+      mdRow(["---", "---:", "---:", "---:", "---:", "---:", "---:", "---"]),
+    );
+    for (const r of rows) {
+      out.push(
+        mdRow([
+          r.architecture,
+          isNum(r.latency_s) ? fmtTime(r.latency_s) : DASH,
+          isNum(r.latency_layerwise_ms) ? fmtTime(r.latency_layerwise_ms / 1000) : DASH,
+          isNum(r.latency_s) && r.latency_s > 0 ? fmtNum(1 / r.latency_s) : DASH,
+          fmtEnergy(r.energy_j),
+          fmtPower(r.avg_power_w),
+          fmtPct(r.hw_utilization, 1),
+          BOUND[r.bottleneck] || DASH,
+        ]),
+      );
+    }
+    out.push(
+      "",
+      "Latency: the whole model on the roofline, with compute and memory traffic overlapping perfectly. Layer by layer: each layer bounded separately, without fusion.",
+      "",
+    );
+  }
+  return out.join("\n");
+}
+
+// ------------------------------------------------------------------------------------------------ DOM → Markdown
+const mdEsc = (t) => String(t).replace(/\|/g, "\\|");
+
+function mdInline(node) {
+  let out = "";
+  for (const c of node.childNodes) {
+    if (c.nodeType === 3) out += c.nodeValue.replace(/\s+/g, " ");
+    else if (c.nodeType === 1) {
+      const tag = c.tagName.toUpperCase();
+      if (c.classList.contains("report-hide-print") || tag === "SVG" || tag === "CANVAS" || tag === "BUTTON") continue;
+      const t = mdInline(c);
+      if (tag === "CODE") out += t.trim() ? `\`${t.trim()}\`` : "";
+      else if (tag === "STRONG" || tag === "B") out += t.trim() ? `**${t.trim()}**` : "";
+      else if (tag === "EM" || tag === "I") out += t.trim() ? `*${t.trim()}*` : "";
+      else if (tag === "BR") out += " ";
+      else out += t;
+    }
+  }
+  return out;
+}
+
+function mdTable(table) {
+  const rows = [...table.querySelectorAll("tr")].filter((tr) => tr.closest("table") === table);
+  if (!rows.length) return "";
+  const cells = (tr) => [...tr.children].map((c) => mdEsc(mdInline(c).trim()));
+  const props = !table.querySelector("thead") && rows.every((tr) => tr.children.length === 2 && tr.children[0].tagName === "TH");
+  if (props) return rows.map((tr) => { const [k, v] = cells(tr); return `- **${k}**: ${v}`; }).join("\n");
+  const headRow = table.querySelector("thead tr") || rows[0];
+  const head = cells(headRow);
+  const body = rows.filter((tr) => tr !== headRow);
+  const align = [...headRow.children].map((c) => (c.getAttribute("align") === "right" ? "---:" : "---"));
+  return [`| ${head.join(" | ")} |`, `| ${align.join(" | ")} |`, ...body.map((tr) => `| ${cells(tr).join(" | ")} |`)].join("\n");
+}
+
+function mdBlocks(el, out, engineMd) {
+  for (const c of el.children) {
+    if (c.classList.contains("report-hide-print") || c.getAttribute("data-md") === "skip") continue;
+    const engine = c.getAttribute("data-engine");
+    if (engine && engineMd) {
+      if (engineMd[engine]) out.push(engineMd[engine]);
+      continue;
+    }
+    const tag = c.tagName.toUpperCase();
+    if (/^H[1-6]$/.test(tag)) out.push(`${"#".repeat(Number(tag[1]))} ${mdInline(c).trim()}`);
+    else if (tag === "P") { const t = mdInline(c).trim(); if (t) out.push(t); }
+    else if (tag === "UL" || tag === "OL") out.push([...c.children].map((li, i) => `${tag === "OL" ? `${i + 1}.` : "-"} ${mdInline(li).trim()}`).join("\n"));
+    else if (tag === "TABLE") out.push(mdTable(c));
+    else if (tag === "PRE") out.push("```\n" + c.textContent + "\n```");
+    else if (tag === "DL") {
+      const items = [];
+      for (const d of c.querySelectorAll("dt")) items.push(`- **${mdInline(d).trim()}**: ${d.nextElementSibling ? mdInline(d.nextElementSibling).trim() : ""}`);
+      out.push(items.join("\n"));
+    } else if (c.classList.contains("report-kpis")) {
+      out.push([...c.querySelectorAll(".report-kpi")].map((k) => `- **${k.querySelector(".report-kpi-label").textContent.trim()}**: ${k.querySelector(".report-kpi-value").textContent.trim()}`).join("\n"));
+    } else if (c.classList.contains("report-part-head")) {
+      const t = c.querySelector(".report-part-title");
+      if (t) out.push(`## ${mdInline(t).trim()}`);
+    } else if (tag === "SVG" || tag === "CANVAS" || tag === "BUTTON" || tag === "STYLE" || tag === "SCRIPT") continue;
+    else if (!c.children.length) { const t = mdInline(c).trim(); if (t) out.push(t); }
+    else mdBlocks(c, out, engineMd);
+  }
+  return out;
+}
+
+/**
+ * The report element as Markdown: headings, paragraphs, lists, tables (two-column property tables become lists), the
+ * KPI row and definition lists. Parts marked data-engine="<part>" are replaced by engineMd[part] when given.
+ */
+export function domToMarkdown(root, engineMd) {
+  if (!root) return "";
+  return mdBlocks(root, [], engineMd).filter(Boolean).join("\n\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
+// ------------------------------------------------------------------------------------------------ print view
+const PRINT_STYLES = ["/assets/css/app.css", "/assets/css/pages/dse-usecases.css"];
+
+export function openPrintView(element, title) {
+  if (!element) return;
+  const w = window.open("", "_blank");
+  if (!w) {
+    toast.error("The print view was blocked. Allow pop-ups for this site and try again.");
+    return;
+  }
+  const d = w.document;
+  d.title = title;
+  d.documentElement.setAttribute("lang", "en");
+  d.documentElement.setAttribute("data-theme", "light");
+  const meta = d.createElement("meta");
+  meta.setAttribute("name", "viewport");
+  meta.setAttribute("content", "width=device-width, initial-scale=1");
+  d.head.appendChild(meta);
+  let pending = PRINT_STYLES.length;
+  const ready = () => {
+    pending -= 1;
+    if (pending === 0) {
+      w.focus();
+      w.setTimeout(() => w.print(), 50);
+    }
+  };
+  for (const href of PRINT_STYLES) {
+    const link = d.createElement("link");
+    link.rel = "stylesheet";
+    link.href = window.location.origin + href;
+    link.addEventListener("load", ready);
+    link.addEventListener("error", ready);
+    d.head.appendChild(link);
+  }
+  d.body.className = "print-view";
+  const bar = d.createElement("div");
+  bar.className = "print-toolbar";
+  const label = d.createElement("span");
+  label.textContent = "Print view: choose “Save as PDF” as the printer for a PDF.";
+  const spacer = d.createElement("span");
+  spacer.className = "spacer";
+  const printBtn = d.createElement("button");
+  printBtn.type = "button";
+  printBtn.className = "btn btn-primary btn-sm";
+  printBtn.textContent = "Print / Save as PDF";
+  printBtn.addEventListener("click", () => w.print());
+  const closeBtn = d.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "btn btn-secondary btn-sm";
+  closeBtn.textContent = "Close";
+  closeBtn.addEventListener("click", () => w.close());
+  bar.append(label, spacer, closeBtn, printBtn);
+  const copy = d.importNode(element, true);
+  copy.querySelectorAll(".report-hide-print").forEach((el) => el.remove());
+  d.body.append(bar, copy);
+}
+
+export function reportFileName(title, ext) {
+  const slug = String(title || "report")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return `veloarch-report-${slug || "report"}.${ext}`;
+}
+
+export function engineFooter(info) {
+  const a = info && info.airchitec;
+  return a && a.available ? `Architecture exploration engine: AIrchitec ${a.version}` : null;
+}
+

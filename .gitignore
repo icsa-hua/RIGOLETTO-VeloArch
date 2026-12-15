@@ -14,11 +14,11 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+# anchored: only a top-level build folder, never the web UI's own modules in veloarch/web/assets/js/lib/
+/lib/
+/lib64/
 parts/
 sdist/
-var/
 wheels/
 share/python-wheels/
 *.egg-info/
@@ -208,3 +208,9 @@ marimo/_lsp/
 __marimo__/
 
 /models
+
+# VeloArch
+# runtime data (VELOARCH_DATA_DIR): models, studies, exploration data, packages (*.onnx), worker files
+/var/
+# macOS Finder files
+.DS_Store

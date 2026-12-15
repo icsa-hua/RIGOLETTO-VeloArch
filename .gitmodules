@@ -1,0 +1,4 @@
+[submodule "external/airchitec"]
+	path = external/airchitec
+	url = ../RIGOLETTO-AIrchitec.git
+	branch = veloarch-integration

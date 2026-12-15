@@ -1,0 +1,9 @@
+# Development and test dependencies (pinned), on top of the runtime ones.
+# The browser tests also need: python -m playwright install chromium
+-r requirements.txt
+greenlet==3.5.6
+iniconfig==2.3.1
+playwright==1.65.3
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0

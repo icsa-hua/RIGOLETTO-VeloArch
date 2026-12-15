@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "veloarch"
+dynamic = ["version"]
+description = "Analyse PyTorch models on accelerator hardware (roofline) and hand them to AIrchitec for architecture exploration."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Framework :: FastAPI",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Tested versions are pinned in requirements.txt; these are the lowest supported ones.
+dependencies = [
+    "torch>=2.5",
+    "torchvision>=0.20",
+    "onnx>=1.16",
+    "onnxscript>=0.2",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+yolo = ["ultralytics>=8.1"]
+dev = ["pytest>=8", "httpx>=0.27", "playwright>=1.45"]
+
+[project.scripts]
+veloarch = "veloarch.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "veloarch.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["veloarch*"]
+
+[tool.setuptools.package-data]
+veloarch = ["web/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

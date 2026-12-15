@@ -1,0 +1,185 @@
+/* VeloArch pages (home, study steps 1–2, library models / hardware / roofline): page-specific rules on top of
+ * app.css. Monochrome; spacing on the 4/8/12/16/24 scale. */
+
+/* ------------------------------------------------------------------------------------------------ home */
+.home-hero {
+  display: flex; flex-direction: column; gap: 20px;
+  padding: 24px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg);
+}
+.home-hero.is-first { padding: 32px; gap: 24px; }
+.home-hero-head { display: flex; align-items: center; gap: 2px; }
+.home-hero-title { font-size: 17px; line-height: 24px; font-weight: 600; letter-spacing: -0.01em; }
+.home-hero.is-first .home-hero-title { font-size: 20px; line-height: 28px; letter-spacing: -0.012em; }
+.home-hero-body { padding-top: 20px; border-top: 1px solid var(--border); }
+
+/* the six steps: a numbered row of names (the one-line hint of each step is its tooltip) */
+.home-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 0; margin: 0; padding: 0; list-style: none; }
+.home-flow-step { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.home-flow-step + .home-flow-step::before {
+  content: ""; display: block; width: 28px; height: 1px; margin: 0 10px; background: var(--border-strong); flex: none;
+}
+.home-flow-num {
+  display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--text-2);
+  font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.home-flow-step:first-child .home-flow-num { border-color: var(--text); background: var(--bg); color: var(--text); font-weight: 600; }
+.home-flow-label { font-size: 13px; font-weight: 500; color: var(--text); white-space: nowrap; }
+.home-flow-step.is-muted .home-flow-label { color: var(--text-4); }
+.home-flow-step.is-muted .home-flow-num { border-style: dashed; color: var(--text-4); }
+@media (max-width: 719px) {
+  .home-hero, .home-hero.is-first { padding: 20px 16px; gap: 16px; }
+  .home-hero-body { padding-top: 16px; }
+  .home-flow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+  .home-flow-step + .home-flow-step::before { display: none; }
+}
+
+/* studies list: a table on wide screens, stacked rows on phones */
+.home-list { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg); overflow: hidden; }
+.home-list-head, .home-row {
+  display: grid; align-items: center; gap: 16px;
+  grid-template-columns: minmax(0, 2.2fr) minmax(110px, 0.9fr) minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(84px, 0.8fr) 32px;
+  padding: 0 12px 0 16px;
+}
+.home-list-head {
+  height: 36px; font-size: 12px; font-weight: 500; color: var(--text-3); white-space: nowrap;
+  background: var(--bg-subtle); border-bottom: 1px solid var(--border);
+}
+.home-row { min-height: 56px; padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); font-size: 13px; transition: background-color var(--dur) var(--ease); }
+.home-row:last-child { border-bottom: 0; }
+.home-row:hover { background: var(--bg-subtle); }
+.home-row.is-current { box-shadow: inset 2px 0 0 var(--text); }
+.home-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.home-cell-name { display: flex; flex-direction: column; gap: 2px; }
+.home-name { font-size: 14px; font-weight: 600; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
+.home-name:hover { text-decoration: underline; text-decoration-color: var(--text-4); }
+.home-sub { font-size: 12.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.home-cell-progress { display: flex; align-items: center; gap: 10px; }
+.home-progress-text { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.home-rec { font-weight: 500; color: var(--text); }
+.home-cell-updated { color: var(--text-3); }
+.home-cell-actions { display: flex; justify-content: flex-end; overflow: visible; }
+.home-label { display: none; }
+@media (max-width: 1099px) {
+  .home-list-head, .home-row { grid-template-columns: minmax(0, 2fr) minmax(110px, 0.9fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 32px; }
+  .home-list-head > :nth-child(5), .home-cell-updated { display: none; }
+}
+@media (max-width: 719px) {
+  .home-list-head { display: none; }
+  .home-row {
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name actions" "progress progress" "uc uc" "rec rec";
+    gap: 8px 12px; padding: 14px 8px 14px 16px;
+  }
+  .home-cell-name { grid-area: name; }
+  .home-cell-actions { grid-area: actions; align-self: start; }
+  .home-cell-progress { grid-area: progress; }
+  .home-cell-uc { grid-area: uc; }
+  .home-cell-rec { grid-area: rec; }
+  .home-cell-uc, .home-cell-rec { display: flex; gap: 8px; align-items: baseline; }
+  .home-cell-uc > :last-child, .home-cell-rec > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .home-label { display: inline; flex: none; width: 112px; font-size: 12px; color: var(--text-3); }
+}
+
+/* ------------------------------------------------------------------------------------------------ model sources */
+.velo-upload-files { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 899px) { .velo-upload-files { grid-template-columns: minmax(0, 1fr); } }
+.velo-upload-fields { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.velo-shape-presets { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: -4px; }
+.velo-shape-presets .segmented { max-width: 100%; overflow-x: auto; }
+.velo-unit-input { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 8px; }
+
+.velo-samples { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-card); }
+.velo-sample { display: flex; align-items: center; gap: 16px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--border); }
+.velo-sample:last-child { border-bottom: 0; }
+.velo-sample-main { flex: 1; min-width: 0; }
+.velo-sample-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.velo-sample-name { font-size: 13.5px; font-weight: 600; }
+.velo-sample-shape { font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+.velo-sample-desc { margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--text-3); }
+.velo-sample-meta { margin-top: 2px; font-size: 12.5px; color: var(--text-3); }
+.velo-sample-meta .mono { font-family: var(--mono); font-size: 12px; }
+.velo-sample-head .infotip { margin-left: 0; }
+.velo-sample.is-unavailable .velo-sample-name { color: var(--text-3); }
+
+/* ------------------------------------------------------------------------------------------------ analysis */
+.velo-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 719px) { .velo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.velo-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+@media (max-width: 1099px) { .velo-split { grid-template-columns: minmax(0, 1fr); } }
+.velo-list { margin: 0; padding-left: 18px; }
+.velo-list li + li { margin-top: 2px; }
+.velo-error-text { color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.velo-file { overflow-wrap: anywhere; }
+.velo-job { max-width: 720px; }
+.velo-details { display: flex; flex-direction: column; gap: 8px; }
+.velo-details > .details + .details { margin-top: 0; }
+.velo-notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.velo-note-title { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+.velo-note-text { display: block; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+
+/* the study's model summary strip (step 1, once a model is chosen) */
+.velo-model-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.velo-model-head .velo-model-name { font-size: 14px; font-weight: 600; color: var(--text); }
+.velo-model-meta { color: var(--text-3); font-size: 13px; }
+
+/* ------------------------------------------------------------------------------------------------ hardware + roofline */
+.hw-picker { display: flex; flex-direction: column; gap: 14px; }
+.hw-group-title { font-size: 12px; font-weight: 500; color: var(--text-3); margin-bottom: 6px; }
+.hw-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.hw-option {
+  display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+.hw-option:hover { border-color: var(--border-strong); }
+.hw-option.is-on { border-color: var(--border-strong); background: var(--bg-muted); box-shadow: none; }
+.hw-option input { position: absolute; opacity: 0; pointer-events: none; }
+.hw-option:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.hw-check {
+  display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 4px;
+  border: 1px solid var(--border-strong); color: var(--bg); background: var(--bg);
+}
+.hw-option.is-on .hw-check { background: var(--text); border-color: var(--text); }
+.hw-text { display: flex; flex-direction: column; min-width: 0; }
+.hw-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-meta { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.hw-new { border-style: dashed; color: var(--text-2); align-items: center; justify-content: center; font-size: 13px; font-weight: 500; min-height: 58px; }
+.hw-new:hover { color: var(--text); background: var(--bg-subtle); }
+
+.roof-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1099px) { .roof-layout { grid-template-columns: minmax(0, 1fr); } }
+.roof-panel { position: sticky; top: calc(var(--topbar-h) + 16px); }
+@media (max-width: 1099px) { .roof-panel { position: static; } }
+.roof-checks { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; margin: 0 -4px; padding: 0 4px; scrollbar-width: thin; }
+.roof-checks .checkbox { padding: 4px 0; }
+.roof-group + .roof-group { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.roof-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.roof-group-title { font-size: 12.5px; font-weight: 600; }
+.roof-chart-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.roof-note { font-size: 12.5px; color: var(--text-3); }
+.roof-best { display: inline-flex; align-items: center; gap: 4px; }
+.roof-best .icon { color: var(--text); }
+.roof-bound { display: inline-flex; align-items: center; gap: 6px; }
+.roof-bound .icon { color: var(--text-3); }
+
+/* architecture dialog */
+.arch-derived { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 12px; border-radius: var(--radius-card); background: var(--bg-subtle); border: 1px solid var(--border); }
+.arch-derived-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.arch-derived-label { font-size: 12px; color: var(--text-3); }
+.arch-derived-value { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 540px) { .arch-derived { grid-template-columns: minmax(0, 1fr); } }
+.arch-clock { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+
+/* phones: the four common shapes as a 2 × 2 grid instead of a row that scrolls out of sight */
+@media (max-width: 719px) {
+  .velo-shape-presets .segmented { display: grid; grid-template-columns: 1fr 1fr; width: 100%; overflow: visible; }
+}
+
+/* study step 2: one chart card whose view switch sits in the header */
+.hw-chart-card .card-head { flex-wrap: wrap; row-gap: 8px; }
+.hw-chart-card .card-actions .segmented { max-width: 100%; overflow-x: auto; }
+@media (max-width: 719px) {
+  .hw-chart-card .card-actions { width: 100%; min-width: 0; }
+  .hw-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hw-option { padding: 8px 10px; }
+}

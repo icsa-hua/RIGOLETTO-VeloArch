@@ -1,0 +1,48 @@
+# Build context of the VeloArch image: only what the Dockerfile copies is needed.
+
+# version control, editors, OS files
+.git
+**/.git
+.gitmodules
+.vscode
+.idea
+**/.DS_Store
+
+# local environments and Python caches
+.venv
+venv
+env
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+.pytest_cache
+**/.pytest_cache
+.mypy_cache
+.ruff_cache
+build
+dist
+
+# runtime data and local outputs (the image keeps its data in the /data volume)
+var
+models
+paper
+**/*.log
+
+# not needed in the image
+tests
+docs
+scripts
+third_party
+templates
+Dockerfile
+docker-compose.yml
+.dockerignore
+requirements-dev.txt
+generate_test_models.py
+
+# the exploration engine's local working state and its test suite
+external/airchitec/scenarios
+external/airchitec/ui_runs
+external/airchitec/screenshots
+external/airchitec/tests
+external/airchitec/.venv

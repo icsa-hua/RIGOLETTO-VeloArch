@@ -1,0 +1,37 @@
+# VeloArch with Docker Compose:  docker compose up -d --build   then open http://127.0.0.1:5001
+#
+# Settings come from the environment or from a .env file next to this file, for example:
+#   VELOARCH_ALLOWED_HOSTS=veloarch.example.org
+#   VELOARCH_AUTH_USER=team
+#   VELOARCH_AUTH_PASSWORD=a-long-random-password
+#   FORWARDED_ALLOW_IPS=172.18.0.1        (the reverse proxy's address, when there is one)
+# See docs/DEPLOYMENT.md for every setting.
+services:
+  veloarch:
+    build:
+      context: .
+      args:
+        VELOARCH_COMMIT: ${VELOARCH_COMMIT:-unknown}
+        WITH_YOLO: ${WITH_YOLO:-0}
+    image: veloarch:2.0.0
+    restart: unless-stopped
+    # only this computer can reach it; publish on all interfaces ("5001:5001") only behind auth and TLS
+    ports:
+      - "127.0.0.1:5001:5001"
+    environment:
+      VELOARCH_ALLOWED_HOSTS: ${VELOARCH_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      VELOARCH_AUTH_USER: ${VELOARCH_AUTH_USER:-}
+      VELOARCH_AUTH_PASSWORD: ${VELOARCH_AUTH_PASSWORD:-}
+      VELOARCH_MAX_UPLOAD_MB: ${VELOARCH_MAX_UPLOAD_MB:-1024}
+      VELOARCH_ANALYSIS_TIMEOUT: ${VELOARCH_ANALYSIS_TIMEOUT:-300}
+      VELOARCH_MAX_WORKERS: ${VELOARCH_MAX_WORKERS:-2}
+      VELOARCH_ALLOW_CODE_UPLOAD: ${VELOARCH_ALLOW_CODE_UPLOAD:-1}
+      VELOARCH_API_DOCS: ${VELOARCH_API_DOCS:-1}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    volumes:
+      - veloarch-data:/data
+    # give running workers time to stop
+    stop_grace_period: 30s
+
+volumes:
+  veloarch-data:
